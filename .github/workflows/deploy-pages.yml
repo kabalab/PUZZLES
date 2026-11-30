@@ -1,0 +1,16 @@
+# Disabled: GitHub Pages is published from the repository root on main
+# (Settings → Pages → Deploy from a branch → main → / (root)).
+# Run `npm run pages` before pushing when the site changes: it rebuilds index.html, assets/ and
+# glyphs/ in the repository root from site/index.html and src/.
+#
+# Keeping this file empty of jobs avoids a second, conflicting Pages deploy.
+name: Deploy to GitHub Pages
+
+on:
+  workflow_dispatch:
+
+jobs:
+  skip:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Use npm run pages and publish from the repository root on main."

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0E1014" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Puzzles" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="Daily and endless logic puzzles: Kings, Inkflow, Fields and Loopy River. Offline, free, no accounts." />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <title>Puzzles</title>
+    <!-- Paint the right background before any script runs, so there is no flash on launch. -->
+    <style>
+      html { background: #0e1014; }
+      html[data-theme='light'] { background: #f4f5f8; }
+    </style>
+    <script>
+      try {
+        var t = localStorage.getItem('puzzles.theme');
+        if (t === 'light' || (t !== 'dark' && localStorage.getItem('kings.theme') === 'light')) {
+          document.documentElement.dataset.theme = 'light';
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,137 @@
+import type { GameUi, KitContext } from '../../../kit/ui/types';
+import { entryButton } from '../../../kit/ui/home';
+import { applyTheme, siteTheme } from '../../../shared/theme';
+import { h } from '../../../shared/ui/dom';
+import { ICONS } from '../../../shared/ui/icons';
+import { pickerRow, toggleRow } from '../../../shared/ui/settingsScreen';
+import { SIZES, type InkBoard, type InkPuzzle } from '../engine/types';
+import { addDrawing, defaultExtra, type InkExtra } from '../extra';
+import { inkflowDef } from '../game';
+import { RibbonController } from '../ribbon/controller';
+import { createRibbonScreen } from '../ribbon/screen';
+import { createInkBoardView, SETTING_FLOW, SETTING_PALETTE } from './boardView';
+import { drawingSvg } from './drawing';
+import { createGalleryScreen, galleryOf } from './gallery';
+import { DEFAULT_PALETTE, PALETTES, paletteSwatch, setActivePalette } from './palette';
+
+type Ctx = KitContext<InkPuzzle, InkBoard>;
+
+const controllers = new WeakMap<object, RibbonController>();
+
+/** One ribbon controller per mounted game (the Home entry and the Ribbon screen share it). */
+export function ribbonOf(ctx: Ctx): RibbonController {
+  let c = controllers.get(ctx.store);
+  if (!c) {
+    c = new RibbonController(ctx.store, ctx.source);
+    controllers.set(ctx.store, c);
+  }
+  return c;
+}
+
+const LOGO = `<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect x="5" y="5" width="38" height="38" rx="9" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2"/>
+<path d="M14 14h12v10h8v10" fill="none" stroke="var(--ink-a)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M14 34h6" fill="none" stroke="var(--ink-b)" stroke-width="7" stroke-linecap="round"/></svg>`;
+
+export function extraOf(store: Ctx['store']): InkExtra {
+  const e = store.data.extra as Partial<InkExtra>;
+  if (!e.ribbons) Object.assign(store.data.extra, defaultExtra());
+  return store.data.extra as InkExtra;
+}
+
+export const inkflowUi: GameUi<InkPuzzle, InkBoard> = {
+  def: inkflowDef,
+  tagline: 'Draw one flowing shape in ink.',
+  logo: LOGO,
+  rules: [
+    { title: 'The goal', body: 'Fill some cells with ink so that all the ink forms one single shape. The cells touching along a side must be joined: there are no loose islands.' },
+    {
+      title: 'The numbers',
+      body: 'A number sits in an empty cell. It counts how many separate groups of ink touch it among its eight neighbours (the cells around it, corners included). Ink cells that touch each other count as one group. A 0 means no ink around it at all.',
+    },
+    { title: 'No blocks', body: 'Ink may never fill a whole 2\u00d72 square. A shape is a path or a branching ribbon, never a thick patch.' },
+    {
+      title: 'Two inks',
+      body: 'With two inks you draw two shapes, one in each colour. Each ink must form one single shape, and the two inks never touch along a side. Some cells start already inked to get you going.',
+    },
+    { title: 'Marking', body: 'Tap a cell to ink it, tap again to mark it as empty, and again to clear it. Drag across cells to paint. Cells that start inked or numbered are fixed.' },
+    {
+      title: 'Ribbon',
+      body: 'The ribbon is an endless chain of 6\u00d76 boards. The ink along the bottom of one board continues along the top of the next. Solve a board to move on, and scroll back up to see every board you have solved.',
+    },
+    { title: 'Hints', body: 'A hint names the clearest next step and explains the rule behind it. Using a hint or Reveal means the puzzle no longer counts as solved without help.' },
+  ],
+  assist: { name: 'Mark empty cells', description: 'After you ink a cell, mark as empty the cells that can no longer hold ink because of the numbers and the 2\u00d72 rule.' },
+  hintDescription: 'Show the Hint button. A hint names the next sure step and the rule behind it.',
+  revealDescription: 'Show the Reveal button, which fixes a wrong cell or fills in one correct cell.',
+  deleteSummary: 'your Inkflow progress, ribbons, drawings, statistics, daily records and settings',
+  statsNote: 'Daily puzzles and ribbon boards are not counted in these totals.',
+  createBoardView: (host) => createInkBoardView(host),
+  settingsGroups(store) {
+    return [
+      {
+        label: 'Ink colours',
+        className: 'glyph-group',
+        rows: [
+          pickerRow(
+            'Ink colours',
+            PALETTES.map((p) => ({ value: p.id, label: p.label, markup: paletteSwatch(p) })),
+            () => store.setting(SETTING_PALETTE, DEFAULT_PALETTE),
+            (value) => store.setSetting(SETTING_PALETTE, value),
+          ),
+          toggleRow('Flowing ink', 'Join neighbouring ink cells into one smooth shape. Turn it off to see every cell on its own.', () => store.setting(SETTING_FLOW, true), (on) => store.setSetting(SETTING_FLOW, on)),
+        ],
+      },
+    ];
+  },
+  completionBadge: (session) => `<div class="badge-drawing">${drawingSvg({ n: session.puzzle.n, cells: session.puzzle.solution }, 'drawing big')}</div>`,
+  dailyDetail: (d) => {
+    const n = SIZES[d as keyof typeof SIZES];
+    return n ? `${n}\u00d7${n}` : '';
+  },
+  homeEntries(ctx) {
+    const controller = ribbonOf(ctx);
+    const chip = h('span', { class: 'chip', hidden: true });
+    const gallery = h('span', { class: 'chip', hidden: true });
+    const refresh = (): void => {
+      const kind = ctx.store.variant === 'two' ? 'two' : 'one';
+      const done = controller.solvedCount(kind);
+      chip.hidden = !controller.has(kind);
+      chip.textContent = `${done} solved`;
+      const n = galleryOf(ctx).length;
+      gallery.hidden = n === 0;
+      gallery.textContent = String(n);
+    };
+    ctx.store.subscribe(refresh);
+    refresh();
+    return [entryButton('Ribbon', ICONS.ribbon, () => ctx.navigate('ribbon'), chip, true), entryButton('Drawings', ICONS.grid, () => ctx.navigate('gallery'), gallery)];
+  },
+  screens(ctx) {
+    return {
+      ribbon: { screen: createRibbonScreen(ctx, ribbonOf(ctx)), rest: 'right' },
+      gallery: { screen: createGalleryScreen(ctx), rest: 'below' },
+    };
+  },
+  onMount(ctx) {
+    // the chosen ink colours paint the whole page (drawings, links), not just the board
+    const sync = (): void => {
+      if (setActivePalette(ctx.store.setting(SETTING_PALETTE, DEFAULT_PALETTE))) applyTheme(siteTheme.get());
+    };
+    sync();
+    ctx.store.subscribe(sync);
+  },
+};
+
+/** A solved puzzle (level or daily) leaves a drawing in the gallery. */
+export function recordDrawing(session: { puzzle: InkPuzzle; mode: string; clock: { elapsed(): number } }, store: Ctx['store']): void {
+  const extra = extraOf(store);
+  addDrawing(extra, {
+    n: session.puzzle.n,
+    inks: session.puzzle.inks,
+    cells: session.puzzle.solution.slice(),
+    difficulty: session.puzzle.difficulty,
+    kind: session.mode === 'daily' ? 'daily' : 'level',
+    elapsedMs: Math.round(session.clock.elapsed()),
+    at: Date.now(),
+  });
+  store.save();
+}
