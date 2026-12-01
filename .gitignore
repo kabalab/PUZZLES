@@ -3,6 +3,3 @@ dist/
 *.log
 .DS_Store
 Thumbs.db
-
-# generated QA artefacts (regenerate with the scripts in scripts/qa)
-qa-output/

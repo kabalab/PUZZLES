@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { generatePuzzle } from '../../src/games/kings/engine/generator';
-import { DIFFICULTIES } from '../../src/games/kings/engine/types';
-import { regionAdjacency } from '../../src/games/kings/engine/board';
-import { contrast, deltaE2000, hexToRgb, oklch, simulate, VISIONS } from '../../src/games/kings/theme/color';
-import { assignColors, assignmentQuality, BASE_PALETTE_SIZE, FILLS, PALETTE_NAMES, paletteDistances, regionName } from '../../src/games/kings/theme/palette';
-import { KING_COLORS, SURFACES } from '../../src/games/kings/theme/theme';
+import { generatePuzzle } from '../../src/kings/engine/generator';
+import { DIFFICULTIES } from '../../src/kings/engine/types';
+import { regionAdjacency } from '../../src/kings/engine/board';
+import { contrast, deltaE2000, hexToRgb, oklch, simulate, VISIONS } from '../../src/kings/ui/colorMath';
+import { assignColors, assignmentQuality, BASE_PALETTE_SIZE, FILLS, PALETTE_NAMES, paletteDistances, regionName } from '../../src/kings/ui/palette';
+import { KING_COLORS, SURFACES } from '../../src/kings/ui/kingsTheme';
 
 const THEMES = ['dark', 'light'] as const;
 
@@ -69,9 +69,9 @@ describe('palette definition', () => {
           expect(h).toBeGreaterThan(40);
           expect(h).toBeLessThan(80);
         } else {
-          const [lo, hi] = bands[name] as [number, number];
-          expect(h, `${theme} ${name} hue`).toBeGreaterThanOrEqual(lo);
-          expect(h, `${theme} ${name} hue`).toBeLessThanOrEqual(hi);
+          const [low, high] = bands[name] as [number, number];
+          expect(h, `${theme} ${name} hue`).toBeGreaterThanOrEqual(low);
+          expect(h, `${theme} ${name} hue`).toBeLessThanOrEqual(high);
         }
       });
       // and the three cool families are far apart from one another
@@ -87,14 +87,14 @@ describe('colour separation (the accessibility requirement)', () => {
   for (const theme of THEMES) {
     for (const vision of VISIONS) {
       it(`${theme} theme, ${vision}: every pair of region colours is clearly different`, () => {
-        const seen = FILLS[theme].map((h) => simulate(hexToRgb(h), vision));
+        const seen = FILLS[theme].map((hex) => simulate(hexToRgb(hex), vision));
         let min = Infinity;
         let worst = '';
         for (let i = 0; i < 10; i++) {
           for (let j = i + 1; j < 10; j++) {
-            const d = deltaE2000(seen[i] as [number, number, number], seen[j] as [number, number, number]);
-            if (d < min) {
-              min = d;
+            const difference = deltaE2000(seen[i] as [number, number, number], seen[j] as [number, number, number]);
+            if (difference < min) {
+              min = difference;
               worst = `${PALETTE_NAMES[i]}/${PALETTE_NAMES[j]}`;
             }
           }
@@ -117,9 +117,9 @@ describe('colour separation (the accessibility requirement)', () => {
         let worst = '';
         for (let i = 0; i < 15; i++) {
           for (let j = i + 1; j < 15; j++) {
-            const d = deltaE2000(seen[i] as [number, number, number], seen[j] as [number, number, number]);
-            if (d < min) {
-              min = d;
+            const difference = deltaE2000(seen[i] as [number, number, number], seen[j] as [number, number, number]);
+            if (difference < min) {
+              min = difference;
               worst = `${PALETTE_NAMES[i]}/${PALETTE_NAMES[j]}`;
             }
           }
@@ -130,16 +130,16 @@ describe('colour separation (the accessibility requirement)', () => {
   }
 
   it('paletteDistances is the true worst case across themes and vision types', () => {
-    const d = paletteDistances();
+    const difference = paletteDistances();
     for (let i = 0; i < 15; i++) {
       for (let j = 0; j < 15; j++) {
         if (i === j) continue;
-        expect(d[i]![j]).toBe(d[j]![i]);
+        expect(difference[i]![j]).toBe(difference[j]![i]);
         for (const theme of THEMES) {
-          for (const v of VISIONS) {
-            const a = simulate(hexToRgb(FILLS[theme][i] as string), v);
-            const b = simulate(hexToRgb(FILLS[theme][j] as string), v);
-            expect(d[i]![j] as number).toBeLessThanOrEqual(deltaE2000(a, b) + 1e-9);
+          for (const vision of VISIONS) {
+            const colourA = simulate(hexToRgb(FILLS[theme][i] as string), vision);
+            const colourB = simulate(hexToRgb(FILLS[theme][j] as string), vision);
+            expect(difference[i]![j] as number).toBeLessThanOrEqual(deltaE2000(colourA, colourB) + 1e-9);
           }
         }
       }
@@ -152,8 +152,8 @@ describe('legibility', () => {
     it(`${theme}: the king reads on every region colour (at least 3:1 for one of its two tones)`, () => {
       const { fill, outline } = KING_COLORS[theme];
       for (let i = 0; i < 15; i++) {
-        const bg = hexToRgb(FILLS[theme][i] as string);
-        const best = Math.max(contrast(hexToRgb(fill), bg), contrast(hexToRgb(outline), bg));
+        const background = hexToRgb(FILLS[theme][i] as string);
+        const best = Math.max(contrast(hexToRgb(fill), background), contrast(hexToRgb(outline), background));
         expect(best, `${theme} king on ${PALETTE_NAMES[i]}`).toBeGreaterThanOrEqual(3);
       }
       // and the glyph's own two tones contrast with each other
@@ -161,24 +161,24 @@ describe('legibility', () => {
     });
 
     it(`${theme}: no region colour blends into the board background`, () => {
-      const bg = hexToRgb(SURFACES[theme].bg);
+      const background = hexToRgb(SURFACES[theme].background);
       const min = theme === 'dark' ? 2.4 : 1.1;
       for (let i = 0; i < 15; i++) {
-        expect(contrast(hexToRgb(FILLS[theme][i] as string), bg), `${theme} ${PALETTE_NAMES[i]} vs background`).toBeGreaterThanOrEqual(min);
+        expect(contrast(hexToRgb(FILLS[theme][i] as string), background), `${theme} ${PALETTE_NAMES[i]} vs background`).toBeGreaterThanOrEqual(min);
       }
     });
 
     it(`${theme}: text and the primary button are readable (WCAG AA, 4.5:1)`, () => {
-      const s = SURFACES[theme];
-      for (const [fg, bg, what] of [
-        [s.text, s.bg, 'text on background'],
-        [s.text, s.surface, 'text on surface'],
-        [s.textDim, s.bg, 'secondary text on background'],
-        [s.textDim, s.surface, 'secondary text on surface'],
-        [s.onAccent, s.accent, 'button label on accent'],
-        [s.danger, s.surface, 'conflict colour on surface'],
+      const surface = SURFACES[theme];
+      for (const [foreground, background, what] of [
+        [surface.text, surface.background, 'text on background'],
+        [surface.text, surface.surface, 'text on surface'],
+        [surface.textDim, surface.background, 'secondary text on background'],
+        [surface.textDim, surface.surface, 'secondary text on surface'],
+        [surface.onAccent, surface.accent, 'button label on accent'],
+        [surface.danger, surface.surface, 'conflict colour on surface'],
       ] as const) {
-        expect(contrast(hexToRgb(fg), hexToRgb(bg)), `${theme}: ${what}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(hexToRgb(foreground), hexToRgb(background)), `${theme}: ${what}`).toBeGreaterThanOrEqual(4.5);
       }
     });
   }
@@ -186,33 +186,33 @@ describe('legibility', () => {
 
 describe('adjacency-aware colour assignment', () => {
   it('gives every region a different colour from the palette', () => {
-    for (let n = 5; n <= 10; n++) {
-      const p = generatePuzzle({ difficulty: n <= 7 ? 'easy' : n === 8 ? 'hard' : 'expert', size: n, seed: n });
-      const palette = assignColors(n, p.regions, 7);
-      expect(palette.length).toBe(n);
-      expect(new Set(palette).size).toBe(n);
-      expect(palette.every((c) => c >= 0 && c < 10)).toBe(true); // up to 10 x 10 only the original ten are used
+    for (let size = 5; size <= 10; size++) {
+      const puzzle = generatePuzzle({ difficulty: size <= 7 ? 'easy' : size === 8 ? 'hard' : 'expert', size, seed: size });
+      const palette = assignColors(size, puzzle.regions, 7);
+      expect(palette.length).toBe(size);
+      expect(new Set(palette).size).toBe(size);
+      expect(palette.every((paletteIndex) => paletteIndex >= 0 && paletteIndex < 10)).toBe(true); // up to 10 x 10 only the original ten are used
     }
   });
 
   it('boards of 11 x 11 to 15 x 15 get a different colour for every region, using the extra colours', () => {
-    for (let n = 11; n <= 15; n++) {
-      const p = generatePuzzle({ difficulty: (['easy', 'medium', 'hard', 'expert'] as const)[n % 4], size: n, seed: 1100 + n });
-      const palette = assignColors(n, p.regions, 7);
-      expect(palette.length).toBe(n);
-      expect(new Set(palette).size, `${n}x${n}: all different`).toBe(n);
-      expect(palette.every((c) => c >= 0 && c < 15)).toBe(true);
-      expect(palette.some((c) => c >= 10), `${n}x${n}: needs the extras`).toBe(true);
+    for (let size = 11; size <= 15; size++) {
+      const puzzle = generatePuzzle({ difficulty: (['easy', 'medium', 'hard', 'expert'] as const)[size % 4], size, seed: 1100 + size });
+      const palette = assignColors(size, puzzle.regions, 7);
+      expect(palette.length).toBe(size);
+      expect(new Set(palette).size, `${size}x${size}: all different`).toBe(size);
+      expect(palette.every((paletteIndex) => paletteIndex >= 0 && paletteIndex < 15)).toBe(true);
+      expect(palette.some((paletteIndex) => paletteIndex >= 10), `${size}x${size}: needs the extras`).toBe(true);
     }
   }, 120_000);
 
   it('on big boards touching regions are still clearly different in every vision type', () => {
     let worst = Infinity;
-    for (let n = 11; n <= 15; n++) {
+    for (let size = 11; size <= 15; size++) {
       for (let i = 0; i < 2; i++) {
-        const p = generatePuzzle({ difficulty: (['easy', 'medium', 'hard', 'expert'] as const)[(n + i) % 4], size: n, seed: 70_000 + n * 10 + i });
-        const palette = assignColors(n, p.regions, 5 + i);
-        worst = Math.min(worst, assignmentQuality(n, p.regions, palette).minAdjacent);
+        const puzzle = generatePuzzle({ difficulty: (['easy', 'medium', 'hard', 'expert'] as const)[(size + i) % 4], size, seed: 70_000 + size * 10 + i });
+        const palette = assignColors(size, puzzle.regions, 5 + i);
+        worst = Math.min(worst, assignmentQuality(size, puzzle.regions, palette).minAdjacent);
       }
     }
     // measured worst case 12.5; above ~10 two colours are "obviously different"
@@ -220,24 +220,24 @@ describe('adjacency-aware colour assignment', () => {
   }, 120_000);
 
   it('a board that fits in the original ten colours is coloured exactly as it was before the extras existed', () => {
-    const p = generatePuzzle({ difficulty: 'medium', seed: 12 });
-    expect(assignColors(p.n, p.regions, 5)).toEqual(assignColors(p.n, p.regions, 5));
-    expect(assignColors(p.n, p.regions, 5).every((c) => c < BASE_PALETTE_SIZE)).toBe(true);
+    const puzzle = generatePuzzle({ difficulty: 'medium', seed: 12 });
+    expect(assignColors(puzzle.n, puzzle.regions, 5)).toEqual(assignColors(puzzle.n, puzzle.regions, 5));
+    expect(assignColors(puzzle.n, puzzle.regions, 5).every((paletteIndex) => paletteIndex < BASE_PALETTE_SIZE)).toBe(true);
   });
 
   it('is deterministic for a seed and varies between seeds', () => {
-    const p = generatePuzzle({ difficulty: 'medium', seed: 12 });
-    expect(assignColors(p.n, p.regions, 5)).toEqual(assignColors(p.n, p.regions, 5));
-    const variants = new Set(Array.from({ length: 24 }, (_, s) => assignColors(p.n, p.regions, s + 1).join()));
+    const puzzle = generatePuzzle({ difficulty: 'medium', seed: 12 });
+    expect(assignColors(puzzle.n, puzzle.regions, 5)).toEqual(assignColors(puzzle.n, puzzle.regions, 5));
+    const variants = new Set(Array.from({ length: 24 }, (_, seedOffset) => assignColors(puzzle.n, puzzle.regions, seedOffset + 1).join()));
     expect(variants.size).toBeGreaterThan(4);
   });
 
   it('touching regions are far more distinct than the bare minimum, in every vision type', () => {
     const qualities: number[] = [];
-    for (const d of DIFFICULTIES) {
+    for (const difference of DIFFICULTIES) {
       for (let i = 0; i < 6; i++) {
-        const p = generatePuzzle({ difficulty: d, seed: 52_000 + i });
-        qualities.push(assignmentQuality(p.n, p.regions, assignColors(p.n, p.regions, i + 9)).minAdjacent);
+        const puzzle = generatePuzzle({ difficulty: difference, seed: 52_000 + i });
+        qualities.push(assignmentQuality(puzzle.n, puzzle.regions, assignColors(puzzle.n, puzzle.regions, i + 9)).minAdjacent);
       }
     }
     // measured worst case across themes and colour-blindness simulations is about 13;
@@ -249,24 +249,24 @@ describe('adjacency-aware colour assignment', () => {
     let worstAdjacent = Infinity;
     let worstAny = Infinity;
     let boards = 0;
-    for (const d of DIFFICULTIES) {
+    for (const difference of DIFFICULTIES) {
       for (let i = 0; i < 12; i++) {
-        const p = generatePuzzle({ difficulty: d, seed: 33_000 + i });
-        const palette = assignColors(p.n, p.regions, 1000 + i);
-        const q = assignmentQuality(p.n, p.regions, palette);
-        worstAdjacent = Math.min(worstAdjacent, q.minAdjacent);
-        worstAny = Math.min(worstAny, q.minAny);
+        const puzzle = generatePuzzle({ difficulty: difference, seed: 33_000 + i });
+        const palette = assignColors(puzzle.n, puzzle.regions, 1000 + i);
+        const quality = assignmentQuality(puzzle.n, puzzle.regions, palette);
+        worstAdjacent = Math.min(worstAdjacent, quality.minAdjacent);
+        worstAny = Math.min(worstAny, quality.minAny);
         boards++;
         // verify against a direct recomputation for this board's actual colours, both themes
-        const adj = regionAdjacency(p.n, p.regions);
+        const adj = regionAdjacency(puzzle.n, puzzle.regions);
         for (const theme of THEMES) {
-          for (const v of VISIONS) {
-            for (let a = 0; a < p.n; a++) {
-              for (let b = a + 1; b < p.n; b++) {
-                if (!(adj[a] as boolean[])[b]) continue;
-                const ca = simulate(hexToRgb(FILLS[theme][palette[a] as number] as string), v);
-                const cb = simulate(hexToRgb(FILLS[theme][palette[b] as number] as string), v);
-                expect(deltaE2000(ca, cb), `${d} seed ${p.seed} ${theme} ${v}`).toBeGreaterThan(9);
+          for (const vision of VISIONS) {
+            for (let regionA = 0; regionA < puzzle.n; regionA++) {
+              for (let regionB = regionA + 1; regionB < puzzle.n; regionB++) {
+                if (!(adj[regionA] as boolean[])[regionB]) continue;
+                const colourA = simulate(hexToRgb(FILLS[theme][palette[regionA] as number] as string), vision);
+                const colourB = simulate(hexToRgb(FILLS[theme][palette[regionB] as number] as string), vision);
+                expect(deltaE2000(colourA, colourB), `${difference} seed ${puzzle.seed} ${theme} ${vision}`).toBeGreaterThan(9);
               }
             }
           }
@@ -282,13 +282,13 @@ describe('adjacency-aware colour assignment', () => {
     let better = 0;
     let total = 0;
     for (let i = 0; i < 20; i++) {
-      const p = generatePuzzle({ difficulty: 'expert', seed: 41_000 + i });
-      const naive = Array.from({ length: p.n }, (_, k) => k);
-      const smart = assignColors(p.n, p.regions, i + 1);
-      const qn = assignmentQuality(p.n, p.regions, naive);
-      const qs = assignmentQuality(p.n, p.regions, smart);
-      expect(qs.minAdjacent).toBeGreaterThanOrEqual(qn.minAdjacent - 1e-9);
-      if (qs.minAdjacent > qn.minAdjacent + 0.5 || qs.meanAdjacent > qn.meanAdjacent + 0.5) better++;
+      const puzzle = generatePuzzle({ difficulty: 'expert', seed: 41_000 + i });
+      const naive = Array.from({ length: puzzle.n }, (_, index) => index);
+      const smart = assignColors(puzzle.n, puzzle.regions, i + 1);
+      const naiveQuality = assignmentQuality(puzzle.n, puzzle.regions, naive);
+      const smartQuality = assignmentQuality(puzzle.n, puzzle.regions, smart);
+      expect(smartQuality.minAdjacent).toBeGreaterThanOrEqual(naiveQuality.minAdjacent - 1e-9);
+      if (smartQuality.minAdjacent > naiveQuality.minAdjacent + 0.5 || smartQuality.meanAdjacent > naiveQuality.meanAdjacent + 0.5) better++;
       total++;
     }
     expect(better).toBeGreaterThan(total * 0.5);

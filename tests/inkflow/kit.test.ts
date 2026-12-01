@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Difficulty } from '../../src/kit/def';
-import { KitStore, type PuzzleSource } from '../../src/kit/store';
-import { generateInkPuzzle } from '../../src/games/inkflow/engine/generator';
-import { addDrawing, defaultExtra, GALLERY_LIMIT, parseInkExtra, type InkExtra } from '../../src/games/inkflow/extra';
-import { inkflowDef, inkSolution, parseInkPuzzle } from '../../src/games/inkflow/game';
-import { RibbonController } from '../../src/games/inkflow/ribbon/controller';
-import { portRow } from '../../src/games/inkflow/engine/ribbon';
-import { BLANK, INK_A, RIBBON_SIZE, type InkBoard, type InkPuzzle } from '../../src/games/inkflow/engine/types';
-import { memoryStorage } from '../../src/shared/storage';
+import type { Difficulty } from '../../src/common/gameKit/gameDefinition';
+import { GameStore, type PuzzleSource } from '../../src/common/gameKit/gameStore';
+import { generateInkPuzzle } from '../../src/inkflow/engine/generator';
+import { addDrawing, defaultExtra, GALLERY_LIMIT, parseInkExtra, type InkExtra } from '../../src/inkflow/saveData';
+import { inkflowDefinition, inkSolution, parseInkPuzzle } from '../../src/inkflow/gameDefinition';
+import { RibbonController } from '../../src/inkflow/ui/ribbon/ribbonController';
+import { portRow } from '../../src/inkflow/engine/ribbon';
+import { BLANK, INK_A, RIBBON_SIZE, type InkBoard, type InkPuzzle } from '../../src/inkflow/engine/types';
+import { createMemoryStorage } from '../../src/common/utils/storage';
 
 const source = (): PuzzleSource<InkPuzzle> & { calls: { difficulty: Difficulty; seed: number | null; variant: string }[] } => {
   const calls: { difficulty: Difficulty; seed: number | null; variant: string }[] = [];
@@ -20,29 +20,29 @@ const source = (): PuzzleSource<InkPuzzle> & { calls: { difficulty: Difficulty; 
   };
 };
 
-async function makeStore(kv = memoryStorage(), today = '2026-11-29', src = source()) {
-  const store = await KitStore.create<InkPuzzle, InkBoard>({
-    def: inkflowDef,
-    kv,
-    source: src,
+async function makeStore(storage = createMemoryStorage(), today = '2026-11-29', puzzleSource = source()) {
+  const store = await GameStore.create<InkPuzzle, InkBoard>({
+    definition: inkflowDefinition,
+    storage,
+    source: puzzleSource,
     parseExtra: parseInkExtra,
     today: () => today,
     saveDelayMs: 0,
   });
-  return { store, kv, src };
+  return { store, storage, puzzleSource };
 }
 
 describe('the kit with Inkflow', () => {
   it('plays a level through to completion and counts it', async () => {
     const { store } = await makeStore();
     await store.startSeeded('easy', 11, 'one');
-    const g = store.game!;
-    expect(g.mode).toBe('level');
-    store.commit(inkSolution(g.puzzle));
-    expect(g.solved).toBe(true);
+    const game = store.game!;
+    expect(game.mode).toBe('level');
+    store.commit(inkSolution(game.puzzle));
+    expect(game.solved).toBe(true);
     expect(store.statsFor('one', 'easy').completed).toBe(1);
     expect(store.statsFor('one', 'easy').noHints).toBe(1);
-    expect(store.view.completion?.level).toBe(1);
+    expect(store.viewState.completion?.level).toBe(1);
   });
 
   it('counts a hint against "no hints"', async () => {
@@ -57,8 +57,8 @@ describe('the kit with Inkflow', () => {
   it('undoes and redoes a stroke as one step', async () => {
     const { store } = await makeStore();
     await store.startSeeded('easy', 13, 'one');
-    const p = store.game!.puzzle;
-    const free = p.fixed.map((f, i) => (f === 0 && p.clues[i]! < 0 ? i : -1)).filter((i) => i >= 0);
+    const puzzle = store.game!.puzzle;
+    const free = puzzle.fixed.map((fixedValue, i) => (fixedValue === 0 && puzzle.clues[i]! < 0 ? i : -1)).filter((i) => i >= 0);
     const start = store.game!.board;
     store.beginStroke();
     for (const i of free.slice(0, 3)) {
@@ -67,38 +67,38 @@ describe('the kit with Inkflow', () => {
       store.setBoard({ cells });
     }
     store.endStroke();
-    expect(store.game!.board.cells.filter((v) => v === INK_A).length).toBe(start.cells.filter((v) => v === INK_A).length + 3);
+    expect(store.game!.board.cells.filter((value) => value === INK_A).length).toBe(start.cells.filter((value) => value === INK_A).length + 3);
     store.undo();
     expect(store.game!.board.cells).toEqual(start.cells);
     store.redo();
-    expect(store.game!.board.cells.filter((v) => v === INK_A).length).toBe(start.cells.filter((v) => v === INK_A).length + 3);
+    expect(store.game!.board.cells.filter((value) => value === INK_A).length).toBe(start.cells.filter((value) => value === INK_A).length + 3);
   });
 
   it('saves a level in hand and restores it', async () => {
-    const kv = memoryStorage();
-    const a = await makeStore(kv);
-    await a.store.startSeeded('medium', 21, 'two');
-    const p = a.store.game!.puzzle;
-    const i = p.fixed.findIndex((f, k) => f === 0 && p.clues[k]! < 0);
-    const cells = a.store.game!.board.cells.slice();
+    const storage = createMemoryStorage();
+    const original = await makeStore(storage);
+    await original.store.startSeeded('medium', 21, 'two');
+    const puzzle = original.store.game!.puzzle;
+    const i = puzzle.fixed.findIndex((fixedValue, index) => fixedValue === 0 && puzzle.clues[index]! < 0);
+    const cells = original.store.game!.board.cells.slice();
     cells[i] = INK_A;
-    a.store.commit({ cells });
-    await a.store.flush();
-    const b = await makeStore(kv);
-    expect(b.store.game?.puzzle.seed).toBe(p.seed);
-    expect(b.store.game?.board.cells[i]).toBe(INK_A);
-    expect(b.store.variant).toBe('two');
-    expect(b.store.difficulty).toBe('medium');
+    original.store.commit({ cells });
+    await original.store.flush();
+    const reloaded = await makeStore(storage);
+    expect(reloaded.store.game?.puzzle.seed).toBe(puzzle.seed);
+    expect(reloaded.store.game?.board.cells[i]).toBe(INK_A);
+    expect(reloaded.store.variant).toBe('two');
+    expect(reloaded.store.difficulty).toBe('medium');
   });
 
   it('keeps one daily per difficulty and ink, with its own board and time', async () => {
-    const kv = memoryStorage();
-    const a = await makeStore(kv);
-    await a.store.openDaily('easy', '2026-11-29', 'one');
-    const first = a.store.game!;
+    const storage = createMemoryStorage();
+    const original = await makeStore(storage);
+    await original.store.openDaily('easy', '2026-11-29', 'one');
+    const first = original.store.game!;
     expect(first.mode).toBe('daily');
     // the same day gives the same puzzle on another device
-    const other = await makeStore(memoryStorage());
+    const other = await makeStore(createMemoryStorage());
     await other.store.openDaily('easy', '2026-11-29', 'one');
     expect(other.store.game!.puzzle).toEqual(first.puzzle);
     // the other ink and the other difficulty are different puzzles
@@ -108,40 +108,40 @@ describe('the kit with Inkflow', () => {
     expect(other.store.game!.puzzle.n).toBe(6);
     // the daily keeps its board and its time across a restart
     first.clock.start();
-    const p = first.puzzle;
-    const i = p.fixed.findIndex((f, k) => f === 0 && p.clues[k]! < 0);
+    const puzzle = first.puzzle;
+    const i = puzzle.fixed.findIndex((fixedValue, index) => fixedValue === 0 && puzzle.clues[index]! < 0);
     const cells = first.board.cells.slice();
     cells[i] = INK_A;
-    a.store.commit({ cells });
+    original.store.commit({ cells });
     first.clock.pause();
-    await a.store.flush();
-    const b = await makeStore(kv);
-    await b.store.openDaily('easy', '2026-11-29', 'one');
-    expect(b.store.game!.board.cells[i]).toBe(INK_A);
-    expect(b.store.game!.mode).toBe('daily');
+    await original.store.flush();
+    const reloaded = await makeStore(storage);
+    await reloaded.store.openDaily('easy', '2026-11-29', 'one');
+    expect(reloaded.store.game!.board.cells[i]).toBe(INK_A);
+    expect(reloaded.store.game!.mode).toBe('daily');
   });
 
   it('counts a solved daily on the hub badge key and does not touch level stats', async () => {
-    const kv = memoryStorage();
-    const { store } = await makeStore(kv);
+    const storage = createMemoryStorage();
+    const { store } = await makeStore(storage);
     await store.openDaily('hard', '2026-11-29', 'one');
     store.commit(inkSolution(store.game!.puzzle));
     expect(store.dailiesDone('2026-11-29', 'one')).toBe(1);
     expect(store.statsFor('one', 'hard').completed).toBe(0);
     await store.flush();
-    const doc = JSON.parse(kv.data.get('inkflow.save.v1')!);
-    const keys = Object.keys(doc.dailies);
+    const saved = JSON.parse(storage.data.get('inkflow.save.v1')!);
+    const keys = Object.keys(saved.dailies);
     expect(keys.length).toBe(1);
-    expect(doc.dailies[keys[0]!].status).toBe('done');
+    expect(saved.dailies[keys[0]!].status).toBe('done');
     // reopening a solved daily shows it solved
-    const b = await makeStore(kv);
-    await b.store.openDaily('hard', '2026-11-29', 'one');
-    expect(b.store.game!.solved).toBe(true);
+    const reloaded = await makeStore(storage);
+    await reloaded.store.openDaily('hard', '2026-11-29', 'one');
+    expect(reloaded.store.game!.solved).toBe(true);
   });
 
   it('erases everything on request', async () => {
-    const kv = memoryStorage();
-    const { store } = await makeStore(kv);
+    const storage = createMemoryStorage();
+    const { store } = await makeStore(storage);
     await store.startSeeded('easy', 5, 'one');
     store.commit(inkSolution(store.game!.puzzle));
     (store.data.extra as unknown as InkExtra).gallery = [];
@@ -181,34 +181,34 @@ describe('Inkflow extra data', () => {
 
   it('keeps the gallery to its limit, newest first', () => {
     const extra = defaultExtra();
-    for (let k = 0; k < GALLERY_LIMIT + 5; k++) {
-      addDrawing(extra, { n: 4, inks: 1, cells: new Array<number>(16).fill(0), difficulty: 'easy', kind: 'level', elapsedMs: k, at: k });
+    for (let drawingIndex = 0; drawingIndex < GALLERY_LIMIT + 5; drawingIndex++) {
+      addDrawing(extra, { n: 4, inks: 1, cells: new Array<number>(16).fill(0), difficulty: 'easy', kind: 'level', elapsedMs: drawingIndex, at: drawingIndex });
     }
     expect(extra.gallery.length).toBe(GALLERY_LIMIT);
     expect(extra.gallery[0]!.elapsedMs).toBe(GALLERY_LIMIT + 4);
     const back = parseInkExtra(JSON.parse(JSON.stringify(extra)));
     expect(back.gallery.length).toBe(GALLERY_LIMIT);
-    expect(back.nextDrawingId).toBeGreaterThan(Math.max(...back.gallery.map((d) => d.id)));
+    expect(back.nextDrawingId).toBeGreaterThan(Math.max(...back.gallery.map((drawing) => drawing.id)));
   });
 });
 
 describe('the ribbon', () => {
   const setup = async () => {
-    const kv = memoryStorage();
-    const src = source();
-    const { store } = await makeStore(kv, '2026-11-29', src);
-    const controller = new RibbonController(store, src);
-    return { kv, src, store, controller };
+    const storage = createMemoryStorage();
+    const puzzleSource = source();
+    const { store } = await makeStore(storage, '2026-11-29', puzzleSource);
+    const controller = new RibbonController(store, puzzleSource);
+    return { storage, puzzleSource, store, controller };
   };
 
   it('starts at board one and builds a board for its seed', async () => {
-    const { controller, src } = await setup();
+    const { controller, puzzleSource } = await setup();
     controller.start('one', 'easy');
     await controller.open('one');
-    const s = controller.active('one')!;
-    expect(s.puzzle.n).toBe(RIBBON_SIZE);
-    expect(src.calls[0]!.variant).toBe('one#0');
-    expect(src.calls[0]!.seed).toBe(controller.save('one')!.seed);
+    const session = controller.active('one')!;
+    expect(session.puzzle.n).toBe(RIBBON_SIZE);
+    expect(puzzleSource.calls[0]!.variant).toBe('one#0');
+    expect(puzzleSource.calls[0]!.seed).toBe(controller.save('one')!.seed);
   });
 
   it('moves to the next board when one is solved and records it', async () => {
@@ -216,9 +216,9 @@ describe('the ribbon', () => {
     controller.start('two', 'medium');
     await controller.open('two');
     controller.host('two').commit(inkSolution(controller.active('two')!.puzzle));
-    const r = controller.save('two')!;
-    expect(r.current).toBe(1);
-    expect(r.boards['0']!.solved).toBe(true);
+    const ribbon = controller.save('two')!;
+    expect(ribbon.current).toBe(1);
+    expect(ribbon.boards['0']!.solved).toBe(true);
     expect(controller.isSolved('two', 0)).toBe(true);
     expect(controller.isSolved('two', 1)).toBe(false);
     const extra = store.data.extra as unknown as InkExtra;
@@ -232,49 +232,49 @@ describe('the ribbon', () => {
   it('links the bottom of one board to the top of the next', async () => {
     const { controller } = await setup();
     controller.start('one', 'easy');
-    const r = controller.save('one')!;
-    const a = await controller.puzzle('one', 0);
-    const b = await controller.puzzle('one', 1);
-    const n = RIBBON_SIZE;
-    const port = portRow(r.seed, 0, 1, n);
-    for (let c = 0; c < n; c++) {
-      expect(a.solution[(n - 1) * n + c]).toBe(port[c]);
-      expect(b.solution[c]).toBe(port[c]);
+    const ribbon = controller.save('one')!;
+    const firstBoard = await controller.puzzle('one', 0);
+    const secondBoard = await controller.puzzle('one', 1);
+    const size = RIBBON_SIZE;
+    const port = portRow(ribbon.seed, 0, 1, size);
+    for (let col = 0; col < size; col++) {
+      expect(firstBoard.solution[(size - 1) * size + col]).toBe(port[col]);
+      expect(secondBoard.solution[col]).toBe(port[col]);
     }
   });
 
   it('saves the whole ribbon and rebuilds it from the save', async () => {
-    const { controller, store, kv, src } = await setup();
+    const { controller, store, storage, puzzleSource } = await setup();
     controller.start('one', 'easy');
-    for (let k = 0; k < 3; k++) {
+    for (let boardIndex = 0; boardIndex < 3; boardIndex++) {
       await controller.open('one');
       controller.host('one').commit(inkSolution(controller.active('one')!.puzzle));
     }
     await controller.open('one');
     // some play on the fourth board
-    const s = controller.active('one')!;
-    const i = s.puzzle.fixed.findIndex((f, k) => f === 0 && s.puzzle.clues[k]! < 0);
-    const cells = s.board.cells.slice();
+    const session = controller.active('one')!;
+    const i = session.puzzle.fixed.findIndex((fixedValue, index) => fixedValue === 0 && session.puzzle.clues[index]! < 0);
+    const cells = session.board.cells.slice();
     cells[i] = INK_A;
     controller.host('one').commit({ cells });
-    s.clock.start();
-    s.clock.reset(4000);
+    session.clock.start();
+    session.clock.reset(4000);
     controller.checkpoint('one');
     await store.flush();
 
-    const again = await makeStore(kv, '2026-11-29', src);
-    const c2 = new RibbonController(again.store, src);
-    expect(c2.solvedCount('one')).toBe(3);
-    await c2.open('one');
-    const s2 = c2.active('one')!;
-    expect(s2.board.cells[i]).toBe(INK_A);
+    const again = await makeStore(storage, '2026-11-29', puzzleSource);
+    const reloadedController = new RibbonController(again.store, puzzleSource);
+    expect(reloadedController.solvedCount('one')).toBe(3);
+    await reloadedController.open('one');
+    const reloadedSession = reloadedController.active('one')!;
+    expect(reloadedSession.board.cells[i]).toBe(INK_A);
     // every earlier board can be rebuilt from the seed
-    for (let k = 0; k < 3; k++) {
-      const p = await c2.puzzle('one', k);
-      const saved = c2.boardCells('one', k)!;
-      expect(parseInkPuzzle(p)).not.toBeNull();
+    for (let boardIndex = 0; boardIndex < 3; boardIndex++) {
+      const puzzle = await reloadedController.puzzle('one', boardIndex);
+      const saved = reloadedController.boardCells('one', boardIndex)!;
+      expect(parseInkPuzzle(puzzle)).not.toBeNull();
       expect(saved.length).toBe(36);
-      expect(saved.every((v, j) => (p.solution[j] === 0 ? v !== INK_A : v === INK_A))).toBe(true);
+      expect(saved.every((value, j) => (puzzle.solution[j] === 0 ? value !== INK_A : value === INK_A))).toBe(true);
     }
     expect(BLANK).toBe(0);
   });

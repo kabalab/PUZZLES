@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { generatePuzzle } from '../../src/games/kings/engine/generator';
-import { solutionCells } from '../../src/games/kings/engine/board';
-import type { Puzzle } from '../../src/games/kings/engine/types';
-import { createGame, serializeGame, tapCell, KING } from '../../src/games/kings/state/game';
+import { generatePuzzle } from '../../src/kings/engine/generator';
+import { solutionCells } from '../../src/kings/engine/board';
+import type { Puzzle } from '../../src/kings/engine/types';
+import { createGame, serializeGame, tapCell, KING } from '../../src/kings/state/gameState';
 import {
   loadData,
   memoryStorage,
@@ -11,7 +11,7 @@ import {
   parsePuzzle,
   saveData,
   STORAGE_KEY,
-} from '../../src/games/kings/state/storage';
+} from '../../src/kings/state/saveData';
 import {
   defaultData,
   defaultSettings,
@@ -20,20 +20,20 @@ import {
   totalStats,
   type AppData,
   type Settings,
-} from '../../src/games/kings/state/types';
+} from '../../src/kings/state/types';
 
 const settings = (patch: Partial<Settings> = {}): Settings => ({ ...defaultSettings(), ...patch });
 
 const puzzle: Puzzle = generatePuzzle({ difficulty: 'medium', seed: 424242 });
-const identityPalette = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
+const identityPalette = (size: number): number[] => Array.from({ length: size }, (_, i) => i);
 
 function sampleData(): AppData {
-  const g = createGame(puzzle, 4, identityPalette(puzzle.n));
-  tapCell(g, 0);
-  const sol = solutionCells(puzzle.n, puzzle.solution);
-  g.cells[sol[0] as number] = KING;
-  g.revealed.add(sol[0] as number);
-  g.usedReveal = true;
+  const game = createGame(puzzle, 4, identityPalette(puzzle.n));
+  tapCell(game, 0);
+  const solutionKings = solutionCells(puzzle.n, puzzle.solution);
+  game.cells[solutionKings[0] as number] = KING;
+  game.revealed.add(solutionKings[0] as number);
+  game.usedReveal = true;
   const data = defaultData();
   data.settings = settings({ theme: 'light', revealEnabled: false });
   data.stats = {
@@ -44,24 +44,24 @@ function sampleData(): AppData {
   };
   data.difficulty = 'medium';
   data.custom = { difficulty: 'hard', size: 6 };
-  data.game = serializeGame(g);
+  data.game = serializeGame(game);
   data.recent = ['abc', 'def'];
   return data;
 }
 
 describe('defaults and damaged documents', () => {
   it('starts with dark mode, help on, easy difficulty and zeroed counters for every difficulty', () => {
-    const d = defaultData();
-    expect(d.settings).toEqual(defaultSettings());
-    expect(d.stats).toEqual({
+    const defaults = defaultData();
+    expect(defaults.settings).toEqual(defaultSettings());
+    expect(defaults.stats).toEqual({
       easy: { completed: 0, noHints: 0 },
       medium: { completed: 0, noHints: 0 },
       hard: { completed: 0, noHints: 0 },
       expert: { completed: 0, noHints: 0 },
     });
-    expect(d.difficulty).toBe('easy');
-    expect(d.custom).toEqual({ difficulty: 'medium', size: 8 });
-    expect(d.game).toBeNull();
+    expect(defaults.difficulty).toBe('easy');
+    expect(defaults.custom).toEqual({ difficulty: 'medium', size: 8 });
+    expect(defaults.game).toBeNull();
   });
 
   it('returns defaults for missing, garbage or foreign documents without throwing', () => {
@@ -75,48 +75,48 @@ describe('defaults and damaged documents', () => {
   });
 
   it('keeps valid parts and drops only the damaged parts', () => {
-    const doc = sampleData();
-    const broken = JSON.parse(JSON.stringify(doc));
+    const appData = sampleData();
+    const broken = JSON.parse(JSON.stringify(appData));
     broken.game.cells = 'xx'; // damaged in-progress game
     const parsed = parseAppData(JSON.stringify(broken));
     expect(parsed.game).toBeNull();
-    expect(parsed.stats).toEqual(doc.stats);
+    expect(parsed.stats).toEqual(appData.stats);
     expect(parsed.settings).toEqual(settings({ theme: 'light', revealEnabled: false }));
     expect(parsed.difficulty).toBe('medium');
     expect(parsed.custom).toEqual({ difficulty: 'hard', size: 6 });
   });
 
   it('checks each difficulty counter on its own, so one damaged entry does not wipe the rest', () => {
-    const doc = JSON.parse(JSON.stringify(sampleData()));
-    doc.stats.medium = { completed: 1, noHints: 5 }; // more no-hint than total: impossible
-    doc.stats.hard = { completed: -3, noHints: 0 };
-    doc.stats.expert = 'lots';
-    const parsed = parseAppData(JSON.stringify(doc));
+    const appData = JSON.parse(JSON.stringify(sampleData()));
+    appData.stats.medium = { completed: 1, noHints: 5 }; // more no-hint than total: impossible
+    appData.stats.hard = { completed: -3, noHints: 0 };
+    appData.stats.expert = 'lots';
+    const parsed = parseAppData(JSON.stringify(appData));
     expect(parsed.stats.easy).toEqual({ completed: 9, noHints: 6 }); // untouched
     expect(parsed.stats.medium).toEqual({ completed: 0, noHints: 0 });
     expect(parsed.stats.hard).toEqual({ completed: 0, noHints: 0 });
     expect(parsed.stats.expert).toEqual({ completed: 0, noHints: 0 });
-    doc.stats.easy = { completed: 1.5, noHints: 0 };
-    expect(parseAppData(JSON.stringify(doc)).stats.easy).toEqual({ completed: 0, noHints: 0 });
+    appData.stats.easy = { completed: 1.5, noHints: 0 };
+    expect(parseAppData(JSON.stringify(appData)).stats.easy).toEqual({ completed: 0, noHints: 0 });
   });
 
   it('falls back on an unknown theme, difficulty or custom setting', () => {
-    const doc = JSON.parse(JSON.stringify(sampleData()));
-    doc.settings.theme = 'neon';
-    doc.difficulty = 'nightmare';
-    doc.custom = { difficulty: 'impossible', size: 99 };
-    const parsed = parseAppData(JSON.stringify(doc));
+    const appData = JSON.parse(JSON.stringify(sampleData()));
+    appData.settings.theme = 'neon';
+    appData.difficulty = 'nightmare';
+    appData.custom = { difficulty: 'impossible', size: 99 };
+    const parsed = parseAppData(JSON.stringify(appData));
     expect(parsed.settings.theme).toBe('dark');
     expect(parsed.difficulty).toBe('easy');
     expect(parsed.custom).toEqual({ difficulty: 'medium', size: 8 });
-    doc.custom = { difficulty: 'expert', size: 4.5 };
-    expect(parseAppData(JSON.stringify(doc)).custom).toEqual({ difficulty: 'expert', size: 8 });
+    appData.custom = { difficulty: 'expert', size: 4.5 };
+    expect(parseAppData(JSON.stringify(appData)).custom).toEqual({ difficulty: 'expert', size: 8 });
   });
 
   it('caps the recent-layout history', () => {
-    const doc = JSON.parse(JSON.stringify(sampleData()));
-    doc.recent = Array.from({ length: RECENT_LIMIT + 50 }, (_, i) => `h${i}`);
-    const parsed = parseAppData(JSON.stringify(doc));
+    const appData = JSON.parse(JSON.stringify(sampleData()));
+    appData.recent = Array.from({ length: RECENT_LIMIT + 50 }, (_, i) => `h${i}`);
+    const parsed = parseAppData(JSON.stringify(appData));
     expect(parsed.recent.length).toBe(RECENT_LIMIT);
     expect(parsed.recent[RECENT_LIMIT - 1]).toBe(`h${RECENT_LIMIT + 49}`);
   });
@@ -129,9 +129,9 @@ describe('defaults and damaged documents', () => {
 
 describe('upgrading a version 1 save (one combined counter)', () => {
   function v1Doc(): Record<string, unknown> {
-    const g = createGame(puzzle, 12, identityPalette(puzzle.n));
-    tapCell(g, 3);
-    const legacyGame: Record<string, unknown> = { ...serializeGame(g) };
+    const game = createGame(puzzle, 12, identityPalette(puzzle.n));
+    tapCell(game, 3);
+    const legacyGame: Record<string, unknown> = { ...serializeGame(game) };
     delete legacyGame.mode; // version 1 had no game mode
     return {
       v: 1,
@@ -164,14 +164,14 @@ describe('upgrading a version 1 save (one combined counter)', () => {
   });
 
   it('a version 1 game with a damaged board is dropped, not trusted', () => {
-    const doc = v1Doc();
-    (doc.game as Record<string, unknown>).cells = 'nope';
-    expect(parseAppData(JSON.stringify(doc)).game).toBeNull();
+    const appData = v1Doc();
+    (appData.game as Record<string, unknown>).cells = 'nope';
+    expect(parseAppData(JSON.stringify(appData)).game).toBeNull();
   });
 
   it('a current-version game must say which mode it is', () => {
-    const g = serializeGame(createGame(puzzle, 2, identityPalette(puzzle.n)));
-    const withoutMode: Record<string, unknown> = { ...g };
+    const game = serializeGame(createGame(puzzle, 2, identityPalette(puzzle.n)));
+    const withoutMode: Record<string, unknown> = { ...game };
     delete withoutMode.mode;
     expect(parseGameSave(withoutMode)).toBeNull(); // not legacy: rejected
     expect(parseGameSave(withoutMode, true)?.mode).toBe('standard'); // legacy: accepted
@@ -180,9 +180,9 @@ describe('upgrading a version 1 save (one combined counter)', () => {
 
 describe('upgrading a version 2 save', () => {
   it('fills in the new settings and usedVerify without losing the rest', () => {
-    const g = serializeGame(createGame(puzzle, 3, identityPalette(puzzle.n)));
-    const { usedVerify: _drop, ...legacyGame } = g;
-    const doc = {
+    const game = serializeGame(createGame(puzzle, 3, identityPalette(puzzle.n)));
+    const { usedVerify: _drop, ...legacyGame } = game;
+    const appData = {
       v: 2,
       settings: { theme: 'light', revealEnabled: false },
       stats: emptyStats(),
@@ -191,7 +191,7 @@ describe('upgrading a version 2 save', () => {
       game: legacyGame,
       recent: ['zz'],
     };
-    const parsed = parseAppData(JSON.stringify(doc));
+    const parsed = parseAppData(JSON.stringify(appData));
     expect(parsed.v).toBe(4);
     expect(parsed.settings).toEqual(settings({ theme: 'light', revealEnabled: false }));
     expect(parsed.custom).toEqual({ difficulty: 'expert', size: 12 });
@@ -202,11 +202,11 @@ describe('upgrading a version 2 save', () => {
 
 describe('round trip', () => {
   it('saves and loads exactly the same data', async () => {
-    const kv = memoryStorage();
+    const storage = memoryStorage();
     const data = sampleData();
-    await saveData(kv, data);
-    expect(kv.data.has(STORAGE_KEY)).toBe(true);
-    expect(await loadData(kv)).toEqual(data);
+    await saveData(storage, data);
+    expect(storage.data.has(STORAGE_KEY)).toBe(true);
+    expect(await loadData(storage)).toEqual(data);
   });
 
   it('an empty store loads defaults', async () => {
@@ -214,29 +214,29 @@ describe('round trip', () => {
   });
 
   it('a throwing store loads defaults instead of crashing', async () => {
-    const kv = {
+    const storage = {
       get: () => Promise.reject(new Error('disk on fire')),
       set: () => Promise.resolve(),
       remove: () => Promise.resolve(),
     };
-    expect(await loadData(kv)).toEqual(defaultData());
+    expect(await loadData(storage)).toEqual(defaultData());
   });
 
   it('remove forgets a saved key, and only that key', async () => {
-    const kv = memoryStorage({ [STORAGE_KEY]: '{}', other: 'x' });
-    await kv.remove(STORAGE_KEY);
-    expect(kv.data.has(STORAGE_KEY)).toBe(false);
-    expect(kv.data.get('other')).toBe('x');
-    expect(await loadData(kv)).toEqual(defaultData());
-    await kv.remove('never saved'); // removing nothing is fine
+    const storage = memoryStorage({ [STORAGE_KEY]: '{}', other: 'x' });
+    await storage.remove(STORAGE_KEY);
+    expect(storage.data.has(STORAGE_KEY)).toBe(false);
+    expect(storage.data.get('other')).toBe('x');
+    expect(await loadData(storage)).toEqual(defaultData());
+    await storage.remove('never saved'); // removing nothing is fine
   });
 });
 
 describe('puzzle and game validation', () => {
   it('accepts generated puzzles', () => {
     for (const d of ['easy', 'medium', 'hard', 'expert'] as const) {
-      const p = generatePuzzle({ difficulty: d, seed: 99 });
-      expect(parsePuzzle(JSON.parse(JSON.stringify(p)))).toEqual(p);
+      const puzzle = generatePuzzle({ difficulty: d, seed: 99 });
+      expect(parsePuzzle(JSON.parse(JSON.stringify(puzzle)))).toEqual(puzzle);
     }
   });
 
@@ -267,38 +267,38 @@ describe('puzzle and game validation', () => {
 
   it('rejects a non-unique layout even if the stored solution is valid', () => {
     // a layout where every cell is its own row-region has many solutions
-    const n = 6;
-    const regions = Array.from({ length: n * n }, (_, i) => Math.floor(i / n));
+    const size = 6;
+    const regions = Array.from({ length: size * size }, (_, i) => Math.floor(i / size));
     const solution = [1, 3, 5, 0, 2, 4];
-    const fake = { n, regions, solution, difficulty: 'easy', seed: 1, grade: { maxLevel: 1, score: 0, steps: 0 } };
+    const fake = { n: size, regions, solution, difficulty: 'easy', seed: 1, grade: { maxLevel: 1, score: 0, steps: 0 } };
     expect(parsePuzzle(fake)).toBeNull();
   });
 
   it('accepts custom-mode puzzles of any supported size and difficulty', () => {
     for (const [difficulty, size] of [['expert', 5], ['easy', 10], ['hard', 6], ['medium', 12], ['expert', 15], ['easy', 15]] as const) {
-      const p = generatePuzzle({ difficulty, size, seed: 17 });
-      const save = serializeGame(createGame(p, 0, identityPalette(p.n), 'custom'));
+      const puzzle = generatePuzzle({ difficulty, size, seed: 17 });
+      const save = serializeGame(createGame(puzzle, 0, identityPalette(puzzle.n), 'custom'));
       expect(parseGameSave(JSON.parse(JSON.stringify(save)))).toEqual(save);
     }
   }, 60_000);
 
   it('a saved 15 x 15 game comes back, and 16 x 16 or palette colour 15 is refused', () => {
-    const p = generatePuzzle({ difficulty: 'hard', size: 15, seed: 3 });
+    const puzzle = generatePuzzle({ difficulty: 'hard', size: 15, seed: 3 });
     const palette = identityPalette(15);
     expect(Math.max(...palette)).toBe(14);
-    const save = serializeGame(createGame(p, 0, palette, 'custom'));
+    const save = serializeGame(createGame(puzzle, 0, palette, 'custom'));
     expect(parseGameSave(JSON.parse(JSON.stringify(save)))).toEqual(save);
-    expect(parseGameSave({ ...JSON.parse(JSON.stringify(save)), palette: palette.map((c) => c + 1) })).toBeNull(); // colour 15 does not exist
-    expect(parsePuzzle({ ...JSON.parse(JSON.stringify(p)), n: 16 })).toBeNull();
+    expect(parseGameSave({ ...JSON.parse(JSON.stringify(save)), palette: palette.map((paletteIndex) => paletteIndex + 1) })).toBeNull(); // colour 15 does not exist
+    expect(parsePuzzle({ ...JSON.parse(JSON.stringify(puzzle)), n: 16 })).toBeNull();
   }, 60_000);
 
   it('a custom size above 15 is not accepted from storage, and one in 11 to 15 is', () => {
-    const doc = JSON.parse(JSON.stringify(sampleData()));
-    doc.custom = { difficulty: 'expert', size: 16 };
+    const appData = JSON.parse(JSON.stringify(sampleData()));
+    appData.custom = { difficulty: 'expert', size: 16 };
     // bad size falls back; a valid difficulty is kept
-    expect(parseAppData(JSON.stringify(doc)).custom).toEqual({ difficulty: 'expert', size: 8 });
-    doc.custom = { difficulty: 'expert', size: 15 };
-    expect(parseAppData(JSON.stringify(doc)).custom).toEqual({ difficulty: 'expert', size: 15 });
+    expect(parseAppData(JSON.stringify(appData)).custom).toEqual({ difficulty: 'expert', size: 8 });
+    appData.custom = { difficulty: 'expert', size: 15 };
+    expect(parseAppData(JSON.stringify(appData)).custom).toEqual({ difficulty: 'expert', size: 15 });
   });
 
   it('a custom game must have no level counter, and a standard game must have one', () => {
@@ -320,39 +320,39 @@ describe('puzzle and game validation', () => {
   it('rejects a damaged in-progress game in every way that matters', () => {
     const good = serializeGame(createGame(puzzle, 2, identityPalette(puzzle.n)));
     expect(parseGameSave(JSON.parse(JSON.stringify(good)))).toEqual(good);
-    const mutate = (fn: (s: Record<string, unknown>) => void): unknown => {
+    const mutate = (change: (raw: Record<string, unknown>) => void): unknown => {
       const copy = JSON.parse(JSON.stringify(good)) as Record<string, unknown>;
-      fn(copy);
+      change(copy);
       return parseGameSave(copy);
     };
-    expect(mutate((s) => (s.cells = '9'.repeat(puzzle.n * puzzle.n)))).toBeNull();
-    expect(mutate((s) => (s.cells = '0'.repeat(3)))).toBeNull();
-    expect(mutate((s) => (s.level = 0))).toBeNull();
-    expect(mutate((s) => (s.palette = Array.from({ length: puzzle.n }, () => 0)))).toBeNull(); // not distinct
-    expect(mutate((s) => (s.palette = Array.from({ length: puzzle.n }, (_, i) => i + 20)))).toBeNull(); // out of range
-    expect(mutate((s) => (s.usedLogicHint = 'yes'))).toBeNull();
+    expect(mutate((raw) => (raw.cells = '9'.repeat(puzzle.n * puzzle.n)))).toBeNull();
+    expect(mutate((raw) => (raw.cells = '0'.repeat(3)))).toBeNull();
+    expect(mutate((raw) => (raw.level = 0))).toBeNull();
+    expect(mutate((raw) => (raw.palette = Array.from({ length: puzzle.n }, () => 0)))).toBeNull(); // not distinct
+    expect(mutate((raw) => (raw.palette = Array.from({ length: puzzle.n }, (_, i) => i + 20)))).toBeNull(); // out of range
+    expect(mutate((raw) => (raw.usedLogicHint = 'yes'))).toBeNull();
     // a revealed king that is not actually on the board
-    expect(mutate((s) => ((s.revealed = [solutionCells(puzzle.n, puzzle.solution)[0]]), (s.usedReveal = true)))).toBeNull();
+    expect(mutate((raw) => ((raw.revealed = [solutionCells(puzzle.n, puzzle.solution)[0]]), (raw.usedReveal = true)))).toBeNull();
     // revealed kings recorded but the reveal flag cleared (would let a hinted level count as hint-free)
     const sol0 = solutionCells(puzzle.n, puzzle.solution)[0] as number;
     expect(
-      mutate((s) => {
-        const cells = (s.cells as string).split('');
+      mutate((raw) => {
+        const cells = (raw.cells as string).split('');
         cells[sol0] = '2';
-        s.cells = cells.join('');
-        s.revealed = [sol0];
-        s.usedReveal = false;
+        raw.cells = cells.join('');
+        raw.revealed = [sol0];
+        raw.usedReveal = false;
       }),
     ).toBeNull();
     // a "revealed" king that is not a solution cell
     const notSol = Array.from({ length: puzzle.n * puzzle.n }, (_, i) => i).find((i) => !solutionCells(puzzle.n, puzzle.solution).includes(i)) as number;
     expect(
-      mutate((s) => {
-        const cells = (s.cells as string).split('');
+      mutate((raw) => {
+        const cells = (raw.cells as string).split('');
         cells[notSol] = '2';
-        s.cells = cells.join('');
-        s.revealed = [notSol];
-        s.usedReveal = true;
+        raw.cells = cells.join('');
+        raw.revealed = [notSol];
+        raw.usedReveal = true;
       }),
     ).toBeNull();
   });

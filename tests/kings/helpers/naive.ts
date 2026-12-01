@@ -4,26 +4,27 @@
  * column, region and the 8 touching cells) with plain Sets, and shares no code with
  * src/engine/logic.ts.
  */
-import type { Deduction, UnitRef } from '../../../src/games/kings/engine/logic';
+import type { Deduction } from '../../../src/kings/engine/deduction';
+import type { UnitRef } from '../../../src/kings/engine/unitGeometry';
 
 export class NaiveState {
-  readonly n: number;
+  readonly size: number;
   readonly regions: readonly number[];
   kings: number[] = [];
   open: Set<number>;
 
   constructor(n: number, regions: readonly number[], kings: readonly number[] = []) {
-    this.n = n;
+    this.size = n;
     this.regions = regions;
     this.open = new Set(Array.from({ length: n * n }, (_, i) => i));
-    for (const k of kings) this.place(k);
+    for (const king of kings) this.place(king);
   }
 
-  row(c: number): number {
-    return Math.floor(c / this.n);
+  row(cell: number): number {
+    return Math.floor(cell / this.size);
   }
-  col(c: number): number {
-    return c % this.n;
+  col(cell: number): number {
+    return cell % this.size;
   }
 
   /** Does a king on x attack y (literal rules)? */
@@ -48,34 +49,34 @@ export class NaiveState {
   }
 
   clone(): NaiveState {
-    const c = new NaiveState(this.n, this.regions);
-    c.kings = this.kings.slice();
-    c.open = new Set(this.open);
-    return c;
+    const cell = new NaiveState(this.size, this.regions);
+    cell.kings = this.kings.slice();
+    cell.open = new Set(this.open);
+    return cell;
   }
 
-  inUnit(ref: UnitRef, c: number): boolean {
-    return ref.kind === 'row' ? this.row(c) === ref.index : ref.kind === 'col' ? this.col(c) === ref.index : this.regions[c] === ref.index;
+  inUnit(ref: UnitRef, cell: number): boolean {
+    return ref.kind === 'row' ? this.row(cell) === ref.index : ref.kind === 'col' ? this.col(cell) === ref.index : this.regions[cell] === ref.index;
   }
 
   cellsOf(ref: UnitRef): number[] {
     const out: number[] = [];
-    for (let c = 0; c < this.n * this.n; c++) if (this.inUnit(ref, c)) out.push(c);
+    for (let cell = 0; cell < this.size * this.size; cell++) if (this.inUnit(ref, cell)) out.push(cell);
     return out;
   }
 
   openOf(ref: UnitRef): number[] {
-    return this.cellsOf(ref).filter((c) => this.open.has(c));
+    return this.cellsOf(ref).filter((cell) => this.open.has(cell));
   }
 
   satisfied(ref: UnitRef): boolean {
-    return this.kings.some((k) => this.inUnit(ref, k));
+    return this.kings.some((king) => this.inUnit(ref, king));
   }
 
   deadUnits(): UnitRef[] {
     const out: UnitRef[] = [];
     for (const kind of ['row', 'col', 'region'] as const) {
-      for (let index = 0; index < this.n; index++) {
+      for (let index = 0; index < this.size; index++) {
         const ref: UnitRef = { kind, index };
         if (!this.satisfied(ref) && this.openOf(ref).length === 0) out.push(ref);
       }
@@ -85,91 +86,91 @@ export class NaiveState {
 }
 
 const sameSet = (a: readonly number[], b: readonly number[]): boolean => {
-  const sa = new Set(a);
-  const sb = new Set(b);
-  return sa.size === a.length && sa.size === sb.size && [...sa].every((x) => sb.has(x));
+  const setA = new Set(a);
+  const setB = new Set(b);
+  return setA.size === a.length && setA.size === setB.size && [...setA].every((x) => setB.has(x));
 };
 
 /**
  * Check every factual claim a deduction makes against a position. Returns problems found.
  * (Assumption chains are checked step by step with verifyChain.)
  */
-export function verifyFacts(st: NaiveState, d: Deduction): string[] {
+export function verifyFacts(state: NaiveState, deduction: Deduction): string[] {
   const problems: string[] = [];
-  const openIn = (ref: UnitRef): number[] => st.openOf(ref);
-  switch (d.tech) {
+  const openIn = (ref: UnitRef): number[] => state.openOf(ref);
+  switch (deduction.technique) {
     case 'single': {
-      const u = d.unit as UnitRef;
-      const cells = openIn(u);
-      if (st.satisfied(u)) problems.push('single: unit already has a king');
-      if (cells.length !== 1 || cells[0] !== d.place) problems.push(`single: unit has open cells [${cells}] not [${d.place}]`);
+      const unit = deduction.unit as UnitRef;
+      const cells = openIn(unit);
+      if (state.satisfied(unit)) problems.push('single: unit already has a king');
+      if (cells.length !== 1 || cells[0] !== deduction.kingCell) problems.push(`single: unit has open cells [${cells}] not [${deduction.kingCell}]`);
       break;
     }
     case 'regionInLine':
     case 'lineInRegion': {
-      const u = d.unit as UnitRef;
-      const h = d.host as UnitRef;
-      if (d.tech === 'regionInLine' && (u.kind !== 'region' || h.kind === 'region')) problems.push('regionInLine: wrong unit kinds');
-      if (d.tech === 'lineInRegion' && (u.kind === 'region' || h.kind !== 'region')) problems.push('lineInRegion: wrong unit kinds');
-      if (st.satisfied(u)) problems.push(`${d.tech}: confined unit already has a king`);
-      if (!openIn(u).every((c) => st.inUnit(h, c))) problems.push(`${d.tech}: open cells of the unit are not all inside the host`);
-      const expected = openIn(h).filter((c) => !st.inUnit(u, c));
-      if (!sameSet(d.eliminate, expected)) problems.push(`${d.tech}: eliminations differ from the open host cells outside the unit`);
+      const unit = deduction.unit as UnitRef;
+      const host = deduction.host as UnitRef;
+      if (deduction.technique === 'regionInLine' && (unit.kind !== 'region' || host.kind === 'region')) problems.push('regionInLine: wrong unit kinds');
+      if (deduction.technique === 'lineInRegion' && (unit.kind === 'region' || host.kind !== 'region')) problems.push('lineInRegion: wrong unit kinds');
+      if (state.satisfied(unit)) problems.push(`${deduction.technique}: confined unit already has a king`);
+      if (!openIn(unit).every((cell) => state.inUnit(host, cell))) problems.push(`${deduction.technique}: open cells of the unit are not all inside the host`);
+      const expected = openIn(host).filter((cell) => !state.inUnit(unit, cell));
+      if (!sameSet(deduction.eliminated, expected)) problems.push(`${deduction.technique}: eliminations differ from the open host cells outside the unit`);
       break;
     }
     case 'blockAll': {
-      const u = d.unit as UnitRef;
-      if (st.satisfied(u)) problems.push('blockAll: unit already has a king');
-      const openU = openIn(u);
-      for (const x of d.eliminate) {
-        if (!st.open.has(x)) problems.push(`blockAll: ${x} is not open`);
-        if (st.inUnit(u, x)) problems.push(`blockAll: ${x} is inside the unit it supposedly empties`);
-        for (const y of openU) if (!st.attacks(x, y)) problems.push(`blockAll: a king on ${x} would not take away ${y}`);
+      const unit = deduction.unit as UnitRef;
+      if (state.satisfied(unit)) problems.push('blockAll: unit already has a king');
+      const openU = openIn(unit);
+      for (const x of deduction.eliminated) {
+        if (!state.open.has(x)) problems.push(`blockAll: ${x} is not open`);
+        if (state.inUnit(unit, x)) problems.push(`blockAll: ${x} is inside the unit it supposedly empties`);
+        for (const y of openU) if (!state.attacks(x, y)) problems.push(`blockAll: a king on ${x} would not take away ${y}`);
       }
       break;
     }
     case 'regionSet':
     case 'lineSet': {
-      const units = d.units as UnitRef[];
-      const others = d.others as UnitRef[];
-      const k = d.k as number;
-      if (units.length !== k || others.length !== k) problems.push(`${d.tech}: set sizes do not match k=${k}`);
-      if (new Set(units.map((x) => x.index)).size !== k || new Set(others.map((x) => x.index)).size !== k) problems.push(`${d.tech}: repeated units`);
-      for (const u of units) if (st.satisfied(u)) problems.push(`${d.tech}: a confined unit already has a king`);
-      const inOthers = (c: number): boolean => others.some((o) => st.inUnit(o, c));
-      const inUnits = (c: number): boolean => units.some((o) => st.inUnit(o, c));
-      for (const u of units) {
-        for (const c of openIn(u)) if (!inOthers(c)) problems.push(`${d.tech}: open cell ${c} of a confined unit lies outside the target set`);
+      const units = deduction.units as UnitRef[];
+      const others = deduction.hostUnits as UnitRef[];
+      const king = deduction.unitCount as number;
+      if (units.length !== king || others.length !== king) problems.push(`${deduction.technique}: set sizes do not match k=${king}`);
+      if (new Set(units.map((x) => x.index)).size !== king || new Set(others.map((x) => x.index)).size !== king) problems.push(`${deduction.technique}: repeated units`);
+      for (const unit of units) if (state.satisfied(unit)) problems.push(`${deduction.technique}: a confined unit already has a king`);
+      const inOthers = (cell: number): boolean => others.some((hostUnit) => state.inUnit(hostUnit, cell));
+      const inUnits = (cell: number): boolean => units.some((hostUnit) => state.inUnit(hostUnit, cell));
+      for (const unit of units) {
+        for (const cell of openIn(unit)) if (!inOthers(cell)) problems.push(`${deduction.technique}: open cell ${cell} of a confined unit lies outside the target set`);
       }
       const expected: number[] = [];
-      for (const o of others) for (const c of openIn(o)) if (!inUnits(c) && !expected.includes(c)) expected.push(c);
-      if (!sameSet(d.eliminate, expected)) problems.push(`${d.tech}: eliminations differ from the open target cells outside the confined units`);
+      for (const hostUnit of others) for (const cell of openIn(hostUnit)) if (!inUnits(cell) && !expected.includes(cell)) expected.push(cell);
+      if (!sameSet(deduction.eliminated, expected)) problems.push(`${deduction.technique}: eliminations differ from the open target cells outside the confined units`);
       break;
     }
     case 'contradiction':
-      if (d.eliminate.length !== 1) problems.push('contradiction: expected exactly one eliminated cell');
+      if (deduction.eliminated.length !== 1) problems.push('contradiction: expected exactly one eliminated cell');
       break;
   }
   return problems;
 }
 
-export function applyNaive(st: NaiveState, d: Deduction): void {
-  if (d.place >= 0) st.place(d.place);
-  else for (const x of d.eliminate) st.eliminate(x);
+export function applyNaive(state: NaiveState, deduction: Deduction): void {
+  if (deduction.kingCell >= 0) state.place(deduction.kingCell);
+  else for (const x of deduction.eliminated) state.eliminate(x);
 }
 
 /** Verify a recorded assumption chain step by step, and that it really empties the claimed unit. */
 export function verifyChain(base: NaiveState, cell: number, chain: readonly Deduction[], emptied: UnitRef): string[] {
   const problems: string[] = [];
   if (!base.open.has(cell)) return [`assumed cell ${cell} is not open`];
-  const h = base.clone();
-  h.place(cell);
+  const host = base.clone();
+  host.place(cell);
   for (const step of chain) {
-    if (step.tech === 'contradiction') problems.push('chain contains a nested contradiction');
-    problems.push(...verifyFacts(h, step));
-    applyNaive(h, step);
+    if (step.technique === 'contradiction') problems.push('chain contains a nested contradiction');
+    problems.push(...verifyFacts(host, step));
+    applyNaive(host, step);
   }
-  if (h.satisfied(emptied)) problems.push('chain: the "emptied" unit actually has a king');
-  if (h.openOf(emptied).length !== 0) problems.push('chain: the "emptied" unit still has open cells');
+  if (host.satisfied(emptied)) problems.push('chain: the "emptied" unit actually has a king');
+  if (host.openOf(emptied).length !== 0) problems.push('chain: the "emptied" unit still has open cells');
   return problems;
 }

@@ -14,7 +14,7 @@ import {
   rgbToHex,
   simulate,
   toLinear,
-} from '../../src/games/kings/theme/color';
+} from '../../src/kings/ui/colorMath';
 
 describe('colour conversions', () => {
   it('round-trips hex', () => {
@@ -27,15 +27,15 @@ describe('colour conversions', () => {
   it('linear <-> sRGB is a true inverse', () => {
     for (const rgb of [[0, 0, 0], [255, 255, 255], [12, 200, 77], [128, 128, 128]] as const) {
       const back = fromLinear(toLinear(rgb));
-      back.forEach((v, i) => expect(v).toBeCloseTo(rgb[i] as number, 6));
+      back.forEach((value, i) => expect(value).toBeCloseTo(rgb[i] as number, 6));
     }
   });
 
   it('white and black land where OKLab says they should', () => {
-    const w = oklab([255, 255, 255]);
-    expect(w[0]).toBeCloseTo(1, 3);
-    expect(Math.abs(w[1])).toBeLessThan(1e-3);
-    expect(Math.abs(w[2])).toBeLessThan(1e-3);
+    const white = oklab([255, 255, 255]);
+    expect(white[0]).toBeCloseTo(1, 3);
+    expect(Math.abs(white[1])).toBeLessThan(1e-3);
+    expect(Math.abs(white[2])).toBeLessThan(1e-3);
     expect(oklab([0, 0, 0])[0]).toBeCloseTo(0, 6);
   });
 
@@ -75,10 +75,10 @@ describe('CIEDE2000 against the published Sharma, Wu & Dalal test data', () => {
     [[63.0109, -31.0961, -5.8663], [62.8187, -29.7946, -4.0864], 1.263],
     [[61.2901, 3.7196, -5.3901], [61.4292, 2.248, -4.962], 1.8731],
   ];
-  for (const [a, b, expected] of cases) {
-    it(`Lab ${a.join(', ')} vs ${b.join(', ')} = ${expected}`, () => {
-      expect(deltaE2000Lab(a, b)).toBeCloseTo(expected, 3);
-      expect(deltaE2000Lab(b, a)).toBeCloseTo(expected, 3); // symmetric
+  for (const [colourA, colourB, expected] of cases) {
+    it(`Lab ${colourA.join(', ')} vs ${colourB.join(', ')} = ${expected}`, () => {
+      expect(deltaE2000Lab(colourA, colourB)).toBeCloseTo(expected, 3);
+      expect(deltaE2000Lab(colourB, colourA)).toBeCloseTo(expected, 3); // symmetric
     });
   }
 
@@ -88,18 +88,18 @@ describe('CIEDE2000 against the published Sharma, Wu & Dalal test data', () => {
   });
 
   it('lab() maps D65 white to L=100', () => {
-    const w = lab([255, 255, 255]);
-    expect(w[0]).toBeCloseTo(100, 1);
-    expect(Math.abs(w[1])).toBeLessThan(0.1);
-    expect(Math.abs(w[2])).toBeLessThan(0.2);
+    const white = lab([255, 255, 255]);
+    expect(white[0]).toBeCloseTo(100, 1);
+    expect(Math.abs(white[1])).toBeLessThan(0.1);
+    expect(Math.abs(white[2])).toBeLessThan(0.2);
   });
 });
 
 describe('colour-vision-deficiency simulation', () => {
   it('leaves neutrals untouched', () => {
-    for (const v of ['protan', 'deutan', 'tritan'] as const) {
-      for (const g of [0, 60, 128, 200, 255]) {
-        simulate([g, g, g], v).forEach((c) => expect(c).toBeCloseTo(g, 0));
+    for (const value of ['protan', 'deutan', 'tritan'] as const) {
+      for (const grey of [0, 60, 128, 200, 255]) {
+        simulate([grey, grey, grey], value).forEach((c) => expect(c).toBeCloseTo(grey, 0));
       }
     }
   });

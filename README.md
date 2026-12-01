@@ -25,44 +25,50 @@ Every game has the same things:
   dark and light themes, and a **Settings** screen laid out the same way in every game
   (Appearance, the game's own look, Hints, Playing, Help, Data).
 * **Delete all data**, per game, after asking.
-* A short **research file** in `research/` that holds everything needed to rebuild the game.
+* A short **research file** (`research.md` in the game's folder) that holds everything needed to
+  rebuild the game.
 
 ## How the site is built
 
 ```
-site/index.html ── src/main.ts ── hash router (#/kings, #/inkflow …) ── hub (src/shell)
+site/index.html ── src/main.ts ── hash router (#/kings, #/inkflow …) ── hub (src/common/hub)
                                                │
                     each game is a lazily loaded module with mount(host, shell)
                          │                                       │
-              src/games/kings                       src/games/inkflow  (+ fields, loopy)
-              (its own app)                         built on src/kit
+                    src/kings                       src/inkflow  (+ src/fields, src/loopyRiver)
+                    (its own app)                   built on src/common/gameKit
 ```
 
-* `src/shared/` is used by every game: seeded random numbers, the daily-seed scheme, theme,
+* `src/common/` is used by every game: seeded random numbers, the daily-seed scheme, theme,
   storage with validation, the Settings screen, bottom sheets and other small components.
-* `src/kit/` is a ready-made game shell for new games. A game supplies a **pure** description
-  (`GameDef`: generate a puzzle from a seed, check a board, hint, reveal) and a board view; the kit
-  supplies the session (undo, redo, stopwatch), saving, statistics, daily puzzles, the worker pool
-  that generates puzzles off the main thread, and the Home, Daily, Game, Statistics, Rules and
-  Settings screens.
+* `src/common/gameKit/` is a ready-made game shell. A game supplies a **pure** description
+  (`GameDefinition`: generate a puzzle from a seed, check a board, hint, reveal) and a board view;
+  the kit supplies the session (undo, redo, stopwatch), saving, statistics, daily puzzles, the
+  worker pool that generates puzzles off the main thread, and the Home, Daily, Game, Statistics,
+  Rules and Settings screens.
 * Kings predates the kit and keeps its own app; its saved data keeps its original key
   (`kings.save.v1`) so nobody loses progress.
 
 ## Project layout
 
+Every game folder has the same shape: `engine/` (pure puzzle logic: rules, generator, solver or
+grader, hints), `ui/` (screens and the board view), `worker/` (puzzle generation off the main
+thread), `gameDefinition.ts` or Kings' `state/`, `index.ts` (the `mount` entry the hub loads) and
+`research.md`.
+
 | Path | What is in it |
 | ---- | ------------- |
-| `site/` | The Vite entry page (`index.html`, icons) |
-| `src/shell/` | The hub, the hash router and the game registry |
-| `src/shared/` | Code every game uses (see above) |
-| `src/kit/` | The shared game shell (session, store, worker pool, screens) |
-| `src/games/kings/` | Kings: engine, state, theme, UI, generator worker |
-| `src/games/inkflow/` | Inkflow: engine, ribbon, UI |
-| `src/games/fields/` | Fields: engine, rules, grader, UI |
-| `src/games/loopy/` | Loopy River: engine, rules, grader, UI |
-| `research/` | One research file per game: rules, generation, grading, hints, measurements |
-| `tests/` | Vitest suites for every game and the kit |
-| `scripts/` | Benchmarks, the icon generator, the Pages sync, and the browser QA suites (`scripts/qa`) |
+| `site/` | The Vite entry page (`index.html`) |
+| `public/` | Icons and king glyphs, copied into the build as they are |
+| `src/common/hub/` | The hub, the hash router and the game registry |
+| `src/common/gameKit/` | The shared game shell (session, store, worker pool, screens) |
+| `src/common/ui/`, `src/common/utils/` | Components, theme, storage, random numbers, daily seeds |
+| `src/kings/` | Kings: engine, state, UI, generator worker |
+| `src/inkflow/` | Inkflow: engine, UI (including the ribbon and the gallery), save data |
+| `src/fields/` | Fields: engine, UI |
+| `src/loopyRiver/` | Loopy River: engine, UI |
+| `tests/` | Vitest suites, one folder per game plus `tests/common` |
+| `scripts/sync-pages.mjs` | Copies the build into the repository root for GitHub Pages |
 | `index.html`, `assets/`, `glyphs/`, … | **Generated** site, committed so GitHub Pages can serve the repository root |
 
 ## Commands
@@ -74,20 +80,7 @@ npm run build          # type-check and build into dist/
 npm run pages          # build, then copy the site into the repository root
 npm run serve          # build, then serve the production site on your network
 npm test               # the whole Vitest suite
-
-npm run bench          # Kings tier distribution and generation timings
-npm run check:palette  # Kings colour accessibility report
-
-# browser QA (needs `npm run dev` running)
-node scripts/qa/e2e.mjs        # Kings gameplay end to end
-node scripts/qa/inkflow.mjs    # Inkflow end to end (levels, dailies, ribbon, gallery, settings)
-node scripts/qa/fields.mjs     # Fields end to end (levels, hints, dailies, settings)
-node scripts/qa/loopy.mjs      # Loopy River end to end (swipes, taps, hints, dailies, settings)
-node scripts/qa/layout.mjs     # layout on phone and desktop sizes x themes
-node scripts/qa/perf.mjs       # startup, tap latency and generation time
-
-# the same browser suites on WebKit instead of Edge
-$env:QA_ENGINE='webkit'; node scripts/qa/e2e.mjs
+npm run typecheck      # type-check only
 ```
 
 ## Deploy
@@ -96,7 +89,7 @@ The site is served **from the repository root**, not from `docs/`.
 
 1. Run `npm run pages`. It type-checks, builds into `dist/`, and copies the result into the root
    (`index.html`, `assets/`, `glyphs/`, the icons and `.nojekyll`). Do not edit those files by hand:
-   the source is `site/` and `src/`.
+   the source is `site/`, `public/` and `src/`.
 2. Commit and push to `main`.
 3. In the repository's **Settings → Pages**, choose **Deploy from a branch**, branch `main`, folder
    `/ (root)`.

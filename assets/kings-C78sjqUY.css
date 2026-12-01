@@ -1,0 +1,136 @@
+/* Kings only: the Custom game screen (difficulty blurb, board-size slider and size preview). */
+
+.custom .page .group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.blurb {
+  margin: 0;
+  min-height: 2.7em;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+/* the board-size slider: a 44px-tall touch target, a filled track, number labels under the thumb's stops */
+.slider-box {
+  --thumb: 32px;
+  --track: 10px;
+  padding-top: 2px;
+}
+.slider {
+  --p: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y; /* up and down still scrolls the page; sideways moves the thumb */
+}
+.slider:focus {
+  outline: none;
+}
+.slider::-webkit-slider-runnable-track {
+  height: var(--track);
+  border-radius: calc(var(--track) / 2);
+  background: linear-gradient(
+    90deg,
+    var(--accent) calc(var(--thumb) / 2 + var(--p) * (100% - var(--thumb))),
+    var(--surface-2) 0
+  );
+}
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc((var(--track) - var(--thumb)) / 2);
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.4),
+    0 0 0 1px var(--hairline-strong);
+}
+.slider:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px var(--accent),
+    0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.slider::-moz-range-track {
+  height: var(--track);
+  border-radius: calc(var(--track) / 2);
+  background: var(--surface-2);
+}
+.slider::-moz-range-progress {
+  height: var(--track);
+  border-radius: calc(var(--track) / 2);
+  background: var(--accent);
+}
+.slider::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.ticks {
+  position: relative;
+  height: 18px;
+}
+.ticks span {
+  --p: 0;
+  position: absolute;
+  top: 0;
+  left: calc(var(--thumb) / 2 + var(--p) * (100% - var(--thumb)));
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.ticks span.on {
+  color: var(--text);
+}
+
+.size-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.size-preview {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(var(--n, 8), 1fr);
+  grid-auto-rows: 1fr;
+  gap: 2px;
+  width: 92px;
+  height: 92px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--region-border);
+}
+.size-preview span {
+  border-radius: 1.5px;
+  background: var(--surface-2);
+}
+.size-caption {
+  font-size: 30px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+/* short phones: keep the whole Custom game screen in view without scrolling */
+@media (max-height: 700px) {
+  .size-preview {
+    width: 72px;
+    height: 72px;
+  }
+}

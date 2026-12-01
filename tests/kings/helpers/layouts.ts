@@ -1,12 +1,12 @@
-import { Rng } from '../../../src/shared/rng';
+import { SeededRandom } from '../../../src/common/utils/random';
 
 /** Random permutation with no two kings touching (consecutive columns differ by >= 2). */
-export function randomNonTouchingPermutation(n: number, rng: Rng): number[] {
+export function randomNonTouchingPermutation(size: number, random: SeededRandom): number[] {
   for (;;) {
-    const perm = rng.shuffle(Array.from({ length: n }, (_, i) => i));
+    const columns = random.shuffle(Array.from({ length: size }, (_, i) => i));
     let ok = true;
-    for (let r = 0; r + 1 < n; r++) if (Math.abs((perm[r] as number) - (perm[r + 1] as number)) < 2) ok = false;
-    if (ok) return perm;
+    for (let row = 0; row + 1 < size; row++) if (Math.abs((columns[row] as number) - (columns[row + 1] as number)) < 2) ok = false;
+    if (ok) return columns;
   }
 }
 
@@ -15,31 +15,31 @@ export function randomNonTouchingPermutation(n: number, rng: Rng): number[] {
  * Seeds one region at every king of a random permutation, then either labels the rest at
  * random (regions may be scattered) or grows them connected.
  */
-export function randomSeededLayout(n: number, rng: Rng, connected = false): number[] {
-  const perm = randomNonTouchingPermutation(n, rng);
+export function randomSeededLayout(size: number, random: SeededRandom, connected = false): number[] {
+  const columns = randomNonTouchingPermutation(size, random);
   if (!connected) {
-    const regions = Array.from({ length: n * n }, () => rng.int(n));
-    for (let r = 0; r < n; r++) regions[r * n + (perm[r] as number)] = r;
+    const regions = Array.from({ length: size * size }, () => random.nextInt(size));
+    for (let row = 0; row < size; row++) regions[row * size + (columns[row] as number)] = row;
     return regions;
   }
-  const regions = new Array<number>(n * n).fill(-1);
-  for (let r = 0; r < n; r++) regions[r * n + (perm[r] as number)] = r;
-  let remaining = n * n - n;
+  const regions = new Array<number>(size * size).fill(-1);
+  for (let row = 0; row < size; row++) regions[row * size + (columns[row] as number)] = row;
+  let remaining = size * size - size;
   while (remaining > 0) {
     const options: [number, number][] = [];
-    for (let cell = 0; cell < n * n; cell++) {
+    for (let cell = 0; cell < size * size; cell++) {
       if (regions[cell] !== -1) continue;
-      const r = Math.floor(cell / n);
-      const c = cell % n;
+      const row = Math.floor(cell / size);
+      const col = cell % size;
       const around = [
-        r > 0 ? cell - n : -1,
-        r < n - 1 ? cell + n : -1,
-        c > 0 ? cell - 1 : -1,
-        c < n - 1 ? cell + 1 : -1,
+        row > 0 ? cell - size : -1,
+        row < size - 1 ? cell + size : -1,
+        col > 0 ? cell - 1 : -1,
+        col < size - 1 ? cell + 1 : -1,
       ];
-      for (const nb of around) if (nb >= 0 && regions[nb] !== -1) options.push([cell, regions[nb] as number]);
+      for (const neighbour of around) if (neighbour >= 0 && regions[neighbour] !== -1) options.push([cell, regions[neighbour] as number]);
     }
-    const [cell, id] = rng.pick(options);
+    const [cell, id] = random.pickOne(options);
     regions[cell] = id;
     remaining--;
   }
@@ -47,9 +47,9 @@ export function randomSeededLayout(n: number, rng: Rng, connected = false): numb
 }
 
 /** Fully random labelling that still contains every region id (often has no solution). */
-export function randomLayout(n: number, rng: Rng): number[] {
-  const regions = Array.from({ length: n * n }, () => rng.int(n));
-  const cells = rng.shuffle(Array.from({ length: n * n }, (_, i) => i));
-  for (let g = 0; g < n; g++) regions[cells[g] as number] = g;
+export function randomLayout(size: number, random: SeededRandom): number[] {
+  const regions = Array.from({ length: size * size }, () => random.nextInt(size));
+  const cells = random.shuffle(Array.from({ length: size * size }, (_, i) => i));
+  for (let region = 0; region < size; region++) regions[cells[region] as number] = region;
   return regions;
 }

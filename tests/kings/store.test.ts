@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { generatePuzzle } from '../../src/games/kings/engine/generator';
-import { solutionCells } from '../../src/games/kings/engine/board';
-import type { Difficulty, Puzzle } from '../../src/games/kings/engine/types';
-import { AUTO_MARK, EMPTY, KING, MARK, kingsOf, marksOf } from '../../src/games/kings/state/game';
-import { memoryStorage, STORAGE_KEY } from '../../src/games/kings/state/storage';
-import { Store, type PuzzleProvider } from '../../src/games/kings/state/store';
-import { defaultData, defaultSettings, emptyStats, type Settings } from '../../src/games/kings/state/types';
+import { generatePuzzle } from '../../src/kings/engine/generator';
+import { solutionCells } from '../../src/kings/engine/board';
+import type { Difficulty, Puzzle } from '../../src/kings/engine/types';
+import { AUTO_MARK, EMPTY, KING, MARK, kingsOf, marksOf } from '../../src/kings/state/gameState';
+import { memoryStorage, STORAGE_KEY } from '../../src/kings/state/saveData';
+import { Store, type PuzzleProvider } from '../../src/kings/state/gameStore';
+import { defaultData, defaultSettings, emptyStats, type Settings } from '../../src/kings/state/types';
 
 const settings = (patch: Partial<Settings> = {}): Settings => ({ ...defaultSettings(), ...patch });
-import { CancelledError } from '../../src/games/kings/worker/puzzleSource';
+import { CancelledError } from '../../src/kings/worker/puzzleSource';
 
 interface Call {
   difficulty: Difficulty;
   size?: number;
 }
 
-function harness(kv = memoryStorage()) {
+function harness(storage = memoryStorage()) {
   const calls = { request: [] as Call[], prefetch: [] as Call[], cancel: 0 };
   let seed = 500;
   const source: PuzzleProvider = {
@@ -33,21 +33,21 @@ function harness(kv = memoryStorage()) {
   };
   const make = (): Promise<Store> =>
     Store.create({
-      kv,
+      storage,
       source,
-      assignColors: (n) => Array.from({ length: n }, (_, i) => i),
+      assignColors: (size) => Array.from({ length: size }, (_, i) => i),
       regionName: (i) => `Colour${i}`,
     });
-  return { kv, calls, make };
+  return { kv: storage, calls, make };
 }
 
-const solution = (s: Store): number[] => solutionCells(s.game!.puzzle.n, s.game!.puzzle.solution);
+const solution = (store: Store): number[] => solutionCells(store.game!.puzzle.n, store.game!.puzzle.solution);
 
 /** Place every king by tapping (empty -> mark -> king). */
-function solveByTaps(s: Store): void {
-  for (const cell of solution(s)) {
-    s.tap(cell);
-    s.tap(cell);
+function solveByTaps(store: Store): void {
+  for (const cell of solution(store)) {
+    store.tap(cell);
+    store.tap(cell);
   }
 }
 
@@ -55,304 +55,304 @@ const zero = { completed: 0, noHints: 0 };
 
 describe('starting and tapping', () => {
   it('Play starts level 1 at the default difficulty and prefetches the next puzzle', async () => {
-    const h = harness();
-    const s = await h.make();
-    expect(s.game).toBeNull();
-    expect(s.level).toBe(1);
-    expect(h.calls.prefetch).toEqual([]); // nothing runs until asked
-    s.warmUp();
-    expect(h.calls.prefetch.map((c) => c.difficulty)).toEqual(['easy']);
-    await s.play();
-    expect(s.game).not.toBeNull();
-    expect(s.loading).toBe(false);
-    expect(s.game!.mode).toBe('standard');
-    expect(s.game!.level).toBe(1);
-    expect(s.game!.puzzle.difficulty).toBe('easy');
-    expect(h.calls.prefetch.map((c) => c.difficulty)).toEqual(['easy', 'easy']); // warm-up, then the next level
+    const rig = harness();
+    const store = await rig.make();
+    expect(store.game).toBeNull();
+    expect(store.level).toBe(1);
+    expect(rig.calls.prefetch).toEqual([]); // nothing runs until asked
+    store.warmUp();
+    expect(rig.calls.prefetch.map((call) => call.difficulty)).toEqual(['easy']);
+    await store.play();
+    expect(store.game).not.toBeNull();
+    expect(store.loading).toBe(false);
+    expect(store.game!.mode).toBe('standard');
+    expect(store.game!.level).toBe(1);
+    expect(store.game!.puzzle.difficulty).toBe('easy');
+    expect(rig.calls.prefetch.map((call) => call.difficulty)).toEqual(['easy', 'easy']); // warm-up, then the next level
   });
 
   it('beginWith starts exactly the puzzle it is given', async () => {
-    const s = await harness().make();
-    const p = generatePuzzle({ difficulty: 'hard', seed: 8 });
-    s.beginWith(p);
-    expect(s.game!.puzzle).toEqual(p);
-    expect(s.game!.level).toBe(1);
+    const store = await harness().make();
+    const puzzle = generatePuzzle({ difficulty: 'hard', seed: 8 });
+    store.beginWith(puzzle);
+    expect(store.game!.puzzle).toEqual(puzzle);
+    expect(store.game!.level).toBe(1);
   });
 
   it('Play resumes an unfinished puzzle instead of replacing it', async () => {
-    const s = await harness().make();
-    await s.play();
-    const first = s.game;
-    await s.play();
-    expect(s.game).toBe(first);
+    const store = await harness().make();
+    await store.play();
+    const first = store.game;
+    await store.play();
+    expect(store.game).toBe(first);
   });
 
   it('a tap cycles empty -> mark -> king -> empty and selects the cell', async () => {
-    const s = await harness().make();
-    await s.play();
+    const store = await harness().make();
+    await store.play();
     const cell = 7;
-    expect(s.game!.cells[cell]).toBe(EMPTY);
-    s.tap(cell);
-    expect(s.game!.cells[cell]).toBe(MARK);
-    expect(s.view.selected).toBe(cell);
-    s.tap(cell);
-    expect(s.game!.cells[cell]).toBe(KING);
-    s.tap(cell);
-    expect(s.game!.cells[cell]).toBe(EMPTY);
+    expect(store.game!.cells[cell]).toBe(EMPTY);
+    store.tap(cell);
+    expect(store.game!.cells[cell]).toBe(MARK);
+    expect(store.view.selected).toBe(cell);
+    store.tap(cell);
+    expect(store.game!.cells[cell]).toBe(KING);
+    store.tap(cell);
+    expect(store.game!.cells[cell]).toBe(EMPTY);
   });
 
   it('a king can be removed or moved at will', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.tap(3);
-    s.tap(3);
-    s.tap(9);
-    s.tap(9);
-    expect(kingsOf(s.game!)).toEqual([3, 9]);
-    s.tap(3); // king -> empty
-    expect(kingsOf(s.game!)).toEqual([9]);
+    const store = await harness().make();
+    await store.play();
+    store.tap(3);
+    store.tap(3);
+    store.tap(9);
+    store.tap(9);
+    expect(kingsOf(store.game!)).toEqual([3, 9]);
+    store.tap(3); // king -> empty
+    expect(kingsOf(store.game!)).toEqual([9]);
   });
 
   it('ignores taps with no game, out-of-range cells and taps after solving', async () => {
-    const s = await harness().make();
-    expect(() => s.tap(0)).not.toThrow();
-    await s.play();
-    s.tap(-1);
-    s.tap(9999);
-    expect(kingsOf(s.game!).length + marksOf(s.game!).length).toBe(0);
-    solveByTaps(s);
-    expect(s.game!.solved).toBe(true);
-    const before = Array.from(s.game!.cells);
-    s.tap(0);
-    expect(Array.from(s.game!.cells)).toEqual(before);
+    const store = await harness().make();
+    expect(() => store.tap(0)).not.toThrow();
+    await store.play();
+    store.tap(-1);
+    store.tap(9999);
+    expect(kingsOf(store.game!).length + marksOf(store.game!).length).toBe(0);
+    solveByTaps(store);
+    expect(store.game!.solved).toBe(true);
+    const before = Array.from(store.game!.cells);
+    store.tap(0);
+    expect(Array.from(store.game!.cells)).toEqual(before);
   });
 
   it('tracks unsaved progress for the confirmation dialogs', async () => {
-    const s = await harness().make();
-    await s.play();
-    expect(s.hasUnsavedProgress()).toBe(false);
-    s.tap(0);
-    expect(s.hasUnsavedProgress()).toBe(true);
-    expect(s.hasUnsavedProgress('standard')).toBe(true);
-    expect(s.hasUnsavedProgress('custom')).toBe(false);
+    const store = await harness().make();
+    await store.play();
+    expect(store.hasUnsavedProgress()).toBe(false);
+    store.tap(0);
+    expect(store.hasUnsavedProgress()).toBe(true);
+    expect(store.hasUnsavedProgress('standard')).toBe(true);
+    expect(store.hasUnsavedProgress('custom')).toBe(false);
   });
 });
 
 describe('completion and the per-difficulty counters', () => {
   it('counts a hint-free completion for that difficulty only, and shows the completion', async () => {
-    const s = await harness().make();
-    await s.play();
-    solveByTaps(s);
-    expect(s.game!.solved).toBe(true);
-    expect(s.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
-    for (const d of ['medium', 'hard', 'expert'] as const) expect(s.data.stats[d]).toEqual(zero);
-    expect(s.view.completion).toMatchObject({ mode: 'standard', level: 1, noHints: true });
-    expect(s.level).toBe(2);
-    expect(s.data.game).toBeNull(); // nothing to resume once solved
+    const store = await harness().make();
+    await store.play();
+    solveByTaps(store);
+    expect(store.game!.solved).toBe(true);
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
+    for (const difficulty of ['medium', 'hard', 'expert'] as const) expect(store.data.stats[difficulty]).toEqual(zero);
+    expect(store.view.completion).toMatchObject({ mode: 'standard', level: 1, noHints: true });
+    expect(store.level).toBe(2);
+    expect(store.data.game).toBeNull(); // nothing to resume once solved
   });
 
   it('a wrong placement never completes the puzzle', async () => {
-    const s = await harness().make();
-    await s.play();
-    const sol = solution(s);
-    const n = s.game!.puzzle.n;
+    const store = await harness().make();
+    await store.play();
+    const solutionKings = solution(store);
+    const size = store.game!.puzzle.n;
     // all kings correct except the last, which goes in a different cell of its row
-    for (const cell of sol.slice(0, n - 1)) {
-      s.tap(cell);
-      s.tap(cell);
+    for (const cell of solutionKings.slice(0, size - 1)) {
+      store.tap(cell);
+      store.tap(cell);
     }
-    const lastRow = n - 1;
-    const wrongCell = lastRow * n + ((s.game!.puzzle.solution[lastRow] as number) + 2) % n;
-    s.tap(wrongCell);
-    s.tap(wrongCell);
-    expect(kingsOf(s.game!).length).toBe(n);
-    expect(s.game!.solved).toBe(false);
-    expect(s.data.stats).toEqual(emptyStats());
+    const lastRow = size - 1;
+    const wrongCell = lastRow * size + ((store.game!.puzzle.solution[lastRow] as number) + 2) % size;
+    store.tap(wrongCell);
+    store.tap(wrongCell);
+    expect(kingsOf(store.game!).length).toBe(size);
+    expect(store.game!.solved).toBe(false);
+    expect(store.data.stats).toEqual(emptyStats());
     // fixing it completes the level
-    s.tap(wrongCell); // king -> empty
-    s.tap(sol[n - 1] as number);
-    s.tap(sol[n - 1] as number);
-    expect(s.game!.solved).toBe(true);
-    expect(s.data.stats.easy.completed).toBe(1);
+    store.tap(wrongCell); // king -> empty
+    store.tap(solutionKings[size - 1] as number);
+    store.tap(solutionKings[size - 1] as number);
+    expect(store.game!.solved).toBe(true);
+    expect(store.data.stats.easy.completed).toBe(1);
   });
 
   it('completing with a logical hint counts as completed but not as hint-free', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.useHint();
-    expect(s.game!.usedLogicHint).toBe(true);
-    expect(s.view.hint).not.toBeNull();
-    solveByTaps(s);
-    expect(s.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
-    expect(s.view.completion?.noHints).toBe(false);
+    const store = await harness().make();
+    await store.play();
+    store.useHint();
+    expect(store.game!.usedLogicHint).toBe(true);
+    expect(store.view.hint).not.toBeNull();
+    solveByTaps(store);
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
+    expect(store.view.completion?.noHints).toBe(false);
   });
 
   it('completing with Reveal King counts as completed but not as hint-free', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.useReveal();
-    expect(s.game!.usedReveal).toBe(true);
-    const revealed = Array.from(s.game!.revealed)[0] as number;
-    expect(s.game!.cells[revealed]).toBe(KING);
-    for (const cell of solution(s)) {
+    const store = await harness().make();
+    await store.play();
+    store.useReveal();
+    expect(store.game!.usedReveal).toBe(true);
+    const revealed = Array.from(store.game!.revealed)[0] as number;
+    expect(store.game!.cells[revealed]).toBe(KING);
+    for (const cell of solution(store)) {
       if (cell === revealed) continue;
-      s.tap(cell);
-      s.tap(cell);
+      store.tap(cell);
+      store.tap(cell);
     }
-    expect(s.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
   });
 
   it('a wrong king against the unique solution warns and counts as a hint when that mode is on', async () => {
-    const s = await harness().make();
-    s.setVerifyKings(true);
-    await s.play();
-    const n = s.game!.puzzle.n;
-    const wrong = 0 * n + ((s.game!.puzzle.solution[0] as number) + 1) % n;
-    s.tap(wrong);
-    s.tap(wrong); // empty -> mark -> king
-    expect(s.game!.cells[wrong]).toBe(KING);
-    expect(s.game!.usedVerify).toBe(true);
-    expect(s.view.notice?.tone).toBe('warn');
-    expect(s.view.lockedFlash).toBe(wrong);
+    const store = await harness().make();
+    store.setVerifyKings(true);
+    await store.play();
+    const size = store.game!.puzzle.n;
+    const wrong = 0 * size + ((store.game!.puzzle.solution[0] as number) + 1) % size;
+    store.tap(wrong);
+    store.tap(wrong); // empty -> mark -> king
+    expect(store.game!.cells[wrong]).toBe(KING);
+    expect(store.game!.usedVerify).toBe(true);
+    expect(store.view.notice?.tone).toBe('warn');
+    expect(store.view.lockedFlash).toBe(wrong);
     // finish with the real solution (clear wrong first)
-    s.tap(wrong);
-    solveByTaps(s);
-    expect(s.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
+    store.tap(wrong);
+    solveByTaps(store);
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
   });
 
   it('auto-X marks the row, column, region and neighbours of a placed king', async () => {
-    const s = await harness().make();
-    s.setAutoMark(true);
-    await s.play();
-    const n = s.game!.puzzle.n;
-    const cell = solution(s)[0] as number;
-    const row = Math.floor(cell / n);
-    const col = cell % n;
-    const region = s.game!.puzzle.regions[cell] as number;
-    finger(s, cell, 0);
-    finger(s, cell, 100);
-    expect(s.game!.cells[cell]).toBe(KING);
-    for (let i = 0; i < n * n; i++) {
+    const store = await harness().make();
+    store.setAutoMark(true);
+    await store.play();
+    const size = store.game!.puzzle.n;
+    const cell = solution(store)[0] as number;
+    const row = Math.floor(cell / size);
+    const col = cell % size;
+    const region = store.game!.puzzle.regions[cell] as number;
+    finger(store, cell, 0);
+    finger(store, cell, 100);
+    expect(store.game!.cells[cell]).toBe(KING);
+    for (let i = 0; i < size * size; i++) {
       if (i === cell) continue;
-      const r = Math.floor(i / n);
-      const c = i % n;
+      const otherRow = Math.floor(i / size);
+      const otherCol = i % size;
       const peer =
-        r === row ||
-        c === col ||
-        s.game!.puzzle.regions[i] === region ||
-        (Math.abs(r - row) <= 1 && Math.abs(c - col) <= 1);
-      if (peer) expect(s.game!.cells[i]).toBe(AUTO_MARK);
+        otherRow === row ||
+        otherCol === col ||
+        store.game!.puzzle.regions[i] === region ||
+        (Math.abs(otherRow - row) <= 1 && Math.abs(otherCol - col) <= 1);
+      if (peer) expect(store.game!.cells[i]).toBe(AUTO_MARK);
     }
   });
 
   it('removing a king clears its Auto-Xs but keeps player Xs', async () => {
-    const s = await harness().make();
-    s.setAutoMark(true);
-    await s.play();
-    const n = s.game!.puzzle.n;
-    const cell = solution(s)[0] as number;
-    const row = Math.floor(cell / n);
-    const playerMark = row * n + ((cell % n) + 2) % n;
+    const store = await harness().make();
+    store.setAutoMark(true);
+    await store.play();
+    const size = store.game!.puzzle.n;
+    const cell = solution(store)[0] as number;
+    const row = Math.floor(cell / size);
+    const playerMark = row * size + ((cell % size) + 2) % size;
     // player X first, then king (so Auto-X cannot overwrite the player mark)
-    finger(s, playerMark, 0);
-    finger(s, cell, 1000);
-    finger(s, cell, 1100);
-    expect(s.game!.cells[cell]).toBe(KING);
-    expect(s.game!.cells[playerMark]).toBe(MARK);
+    finger(store, playerMark, 0);
+    finger(store, cell, 1000);
+    finger(store, cell, 1100);
+    expect(store.game!.cells[cell]).toBe(KING);
+    expect(store.game!.cells[playerMark]).toBe(MARK);
     let autoCount = 0;
-    for (let i = 0; i < n * n; i++) if (s.game!.cells[i] === AUTO_MARK) autoCount++;
+    for (let i = 0; i < size * size; i++) if (store.game!.cells[i] === AUTO_MARK) autoCount++;
     expect(autoCount).toBeGreaterThan(0);
     // tap the king away
-    finger(s, cell, 5000);
-    expect(s.game!.cells[cell]).toBe(EMPTY);
-    expect(s.game!.cells[playerMark]).toBe(MARK);
-    for (let i = 0; i < n * n; i++) expect(s.game!.cells[i]).not.toBe(AUTO_MARK);
+    finger(store, cell, 5000);
+    expect(store.game!.cells[cell]).toBe(EMPTY);
+    expect(store.game!.cells[playerMark]).toBe(MARK);
+    for (let i = 0; i < size * size; i++) expect(store.game!.cells[i]).not.toBe(AUTO_MARK);
   });
 
   it('hides logical hints when the Hint button is turned off', async () => {
-    const s = await harness().make();
-    s.setHintEnabled(false);
-    await s.play();
-    s.useHint();
-    expect(s.game!.usedLogicHint).toBe(false);
-    expect(s.view.hint).toBeNull();
+    const store = await harness().make();
+    store.setHintEnabled(false);
+    await store.play();
+    store.useHint();
+    expect(store.game!.usedLogicHint).toBe(false);
+    expect(store.view.hint).toBeNull();
   });
 
   it('remembers a chosen king glyph', async () => {
-    const h = harness();
-    const s1 = await h.make();
-    s1.setGlyph('cat');
-    await s1.flush();
-    const s2 = await h.make();
-    expect(s2.data.settings.glyph).toBe('cat');
+    const rig = harness();
+    const firstStore = await rig.make();
+    firstStore.setGlyph('cat');
+    await firstStore.flush();
+    const secondStore = await rig.make();
+    expect(secondStore.data.settings.glyph).toBe('cat');
   });
 
   it('custom size may go up to 15', async () => {
-    const s = await harness().make();
-    s.setCustom({ size: 15 });
-    expect(s.data.custom.size).toBe(15);
-    s.setCustom({ size: 16 });
-    expect(s.data.custom.size).toBe(15);
+    const store = await harness().make();
+    store.setCustom({ size: 15 });
+    expect(store.data.custom.size).toBe(15);
+    store.setCustom({ size: 16 });
+    expect(store.data.custom.size).toBe(15);
   });
 
   it('each difficulty has its own level number, completed count and no-hint count', async () => {
-    const s = await harness().make();
-    await s.play();
-    expect(s.game!.level).toBe(1);
-    solveByTaps(s);
-    await s.startLevel();
-    expect(s.game!.level).toBe(2);
-    solveByTaps(s);
-    expect(s.data.stats.easy).toEqual({ completed: 2, noHints: 2 });
+    const store = await harness().make();
+    await store.play();
+    expect(store.game!.level).toBe(1);
+    solveByTaps(store);
+    await store.startLevel();
+    expect(store.game!.level).toBe(2);
+    solveByTaps(store);
+    expect(store.data.stats.easy).toEqual({ completed: 2, noHints: 2 });
 
-    s.setDifficulty('medium');
-    expect(s.level).toBe(1); // Medium starts from its own level 1
-    await s.play();
-    expect(s.game!.puzzle.difficulty).toBe('medium');
-    expect(s.game!.level).toBe(1);
-    s.useHint();
-    solveByTaps(s); // a hinted Medium level
-    expect(s.data.stats.medium).toEqual({ completed: 1, noHints: 0 });
-    expect(s.data.stats.easy).toEqual({ completed: 2, noHints: 2 }); // Easy untouched
+    store.setDifficulty('medium');
+    expect(store.level).toBe(1); // Medium starts from its own level 1
+    await store.play();
+    expect(store.game!.puzzle.difficulty).toBe('medium');
+    expect(store.game!.level).toBe(1);
+    store.useHint();
+    solveByTaps(store); // a hinted Medium level
+    expect(store.data.stats.medium).toEqual({ completed: 1, noHints: 0 });
+    expect(store.data.stats.easy).toEqual({ completed: 2, noHints: 2 }); // Easy untouched
 
-    expect(s.levelFor('easy')).toBe(3);
-    expect(s.levelFor('medium')).toBe(2);
-    expect(s.levelFor('hard')).toBe(1);
-    expect(s.levelFor('expert')).toBe(1);
-    s.setDifficulty('easy');
-    expect(s.level).toBe(3);
-    s.setDifficulty('hard');
-    await s.play();
-    expect(s.game!.level).toBe(1);
+    expect(store.levelFor('easy')).toBe(3);
+    expect(store.levelFor('medium')).toBe(2);
+    expect(store.levelFor('hard')).toBe(1);
+    expect(store.levelFor('expert')).toBe(1);
+    store.setDifficulty('easy');
+    expect(store.level).toBe(3);
+    store.setDifficulty('hard');
+    await store.play();
+    expect(store.game!.level).toBe(1);
   });
 
   it('abandoning a level does not count and does not advance its number', async () => {
-    const s = await harness().make();
-    await s.play();
-    expect(s.level).toBe(1);
-    await s.startLevel(); // abandon without finishing
-    expect(s.game!.level).toBe(1);
-    expect(s.data.stats).toEqual(emptyStats());
-    solveByTaps(s);
-    await s.startLevel();
-    expect(s.game!.level).toBe(2);
+    const store = await harness().make();
+    await store.play();
+    expect(store.level).toBe(1);
+    await store.startLevel(); // abandon without finishing
+    expect(store.game!.level).toBe(1);
+    expect(store.data.stats).toEqual(emptyStats());
+    solveByTaps(store);
+    await store.startLevel();
+    expect(store.game!.level).toBe(2);
   });
 
   it('a mixed history keeps every difficulty and both counters separate', async () => {
-    const s = await harness().make();
-    await s.play();
-    solveByTaps(s); // easy, clean
-    await s.startLevel();
-    s.useHint();
-    solveByTaps(s); // easy, hinted
-    s.setDifficulty('hard');
-    await s.play();
-    solveByTaps(s); // hard, clean
-    s.setDifficulty('expert');
-    await s.play();
-    s.useReveal();
-    solveByTaps(s); // expert, revealed
-    expect(s.data.stats).toEqual({
+    const store = await harness().make();
+    await store.play();
+    solveByTaps(store); // easy, clean
+    await store.startLevel();
+    store.useHint();
+    solveByTaps(store); // easy, hinted
+    store.setDifficulty('hard');
+    await store.play();
+    solveByTaps(store); // hard, clean
+    store.setDifficulty('expert');
+    await store.play();
+    store.useReveal();
+    solveByTaps(store); // expert, revealed
+    expect(store.data.stats).toEqual({
       easy: { completed: 2, noHints: 1 },
       medium: zero,
       hard: { completed: 1, noHints: 1 },
@@ -363,808 +363,808 @@ describe('completion and the per-difficulty counters', () => {
 
 describe('hints', () => {
   it('the logical hint never places a king and never reveals a king cell as a target', async () => {
-    const s = await harness().make();
-    await s.play();
-    const before = Array.from(s.game!.cells);
-    s.useHint();
-    expect(Array.from(s.game!.cells)).toEqual(before); // board untouched
-    const sol = new Set(solution(s));
-    for (const t of s.view.hint!.targets) expect(sol.has(t)).toBe(false);
+    const store = await harness().make();
+    await store.play();
+    const before = Array.from(store.game!.cells);
+    store.useHint();
+    expect(Array.from(store.game!.cells)).toEqual(before); // board untouched
+    const solutionKings = new Set(solution(store));
+    for (const target of store.view.hint!.targets) expect(solutionKings.has(target)).toBe(false);
   });
 
   it('a hint is dismissed by the player, and by acting on the board', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.useHint();
-    expect(s.view.hint).not.toBeNull();
-    s.dismissHint();
-    expect(s.view.hint).toBeNull();
-    s.useHint();
-    s.tap(0);
-    expect(s.view.hint).toBeNull();
-    expect(s.game!.usedLogicHint).toBe(true); // dismissing never un-uses it
+    const store = await harness().make();
+    await store.play();
+    store.useHint();
+    expect(store.view.hint).not.toBeNull();
+    store.dismissHint();
+    expect(store.view.hint).toBeNull();
+    store.useHint();
+    store.tap(0);
+    expect(store.view.hint).toBeNull();
+    expect(store.game!.usedLogicHint).toBe(true); // dismissing never un-uses it
   });
 
   it('Reveal King places a correct king, locks it, and the lock survives taps', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.useReveal();
-    const cell = Array.from(s.game!.revealed)[0] as number;
-    expect(solution(s)).toContain(cell);
-    expect(s.game!.cells[cell]).toBe(KING);
-    s.tap(cell);
-    s.tap(cell);
-    s.tap(cell);
-    expect(s.game!.cells[cell]).toBe(KING);
-    expect(s.game!.revealed.has(cell)).toBe(true);
-    expect(s.view.lockedFlash).toBe(cell);
+    const store = await harness().make();
+    await store.play();
+    store.useReveal();
+    const cell = Array.from(store.game!.revealed)[0] as number;
+    expect(solution(store)).toContain(cell);
+    expect(store.game!.cells[cell]).toBe(KING);
+    store.tap(cell);
+    store.tap(cell);
+    store.tap(cell);
+    expect(store.game!.cells[cell]).toBe(KING);
+    expect(store.game!.revealed.has(cell)).toBe(true);
+    expect(store.view.lockedFlash).toBe(cell);
   });
 
   it('revealing again never repeats and eventually completes the puzzle', async () => {
-    const s = await harness().make();
-    await s.play();
-    const n = s.game!.puzzle.n;
+    const store = await harness().make();
+    await store.play();
+    const size = store.game!.puzzle.n;
     const seen = new Set<number>();
-    for (let i = 0; i < n; i++) {
-      s.useReveal();
-      const latest = s.view.revealedFlash;
-      if (s.game!.solved) break;
+    for (let i = 0; i < size; i++) {
+      store.useReveal();
+      const latest = store.view.revealedFlash;
+      if (store.game!.solved) break;
       expect(latest).not.toBeNull();
       expect(seen.has(latest as number)).toBe(false);
       seen.add(latest as number);
     }
-    expect(s.game!.solved).toBe(true);
-    expect(s.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
+    expect(store.game!.solved).toBe(true);
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
   });
 
   it('Reveal replaces a mark and removes a wrong king that blocks it', async () => {
-    const s = await harness().make();
-    await s.play();
-    const n = s.game!.puzzle.n;
-    const sol = solution(s);
+    const store = await harness().make();
+    await store.play();
+    const size = store.game!.puzzle.n;
+    const solutionKings = solution(store);
     // fill all but one row correctly and put a wrong king into the last row
-    for (const cell of sol.slice(0, n - 1)) {
-      s.tap(cell);
-      s.tap(cell);
+    for (const cell of solutionKings.slice(0, size - 1)) {
+      store.tap(cell);
+      store.tap(cell);
     }
-    const wrong = (n - 1) * n + ((s.game!.puzzle.solution[n - 1] as number) + 2) % n;
-    s.tap(wrong);
-    s.tap(wrong);
-    s.useReveal();
-    expect(s.game!.solved).toBe(true); // wrong king removed, correct one placed
-    expect(s.game!.cells[wrong]).toBe(EMPTY);
+    const wrong = (size - 1) * size + ((store.game!.puzzle.solution[size - 1] as number) + 2) % size;
+    store.tap(wrong);
+    store.tap(wrong);
+    store.useReveal();
+    expect(store.game!.solved).toBe(true); // wrong king removed, correct one placed
+    expect(store.game!.cells[wrong]).toBe(EMPTY);
   });
 
   it('tells the player when Reveal had to take one of their kings away', async () => {
-    const s = await harness().make();
-    await s.play();
-    const g = s.game!;
-    const n = g.puzzle.n;
-    const sol = solution(s);
+    const store = await harness().make();
+    await store.play();
+    const game = store.game!;
+    const size = game.puzzle.n;
+    const solutionKings = solution(store);
     // correct kings in every row except the last two...
-    for (const cell of sol.slice(0, n - 2)) {
-      s.tap(cell);
-      s.tap(cell);
+    for (const cell of solutionKings.slice(0, size - 2)) {
+      store.tap(cell);
+      store.tap(cell);
     }
     // ...and one wrong king that blocks BOTH missing kings: it shares row n-2 with one of them
     // and the column of the other, so Reveal cannot avoid removing it
-    const wrong = (n - 2) * n + (g.puzzle.solution[n - 1] as number);
-    expect(sol).not.toContain(wrong);
-    s.tap(wrong);
-    s.tap(wrong);
-    expect(g.cells[wrong]).toBe(KING);
-    s.useReveal();
-    expect(g.cells[wrong]).toBe(EMPTY);
-    expect(g.solved).toBe(false); // one king is still missing, so the notice stays visible
-    expect(s.view.notice?.text).toMatch(/Took off your king at row \d+, column \d+: it was in the way\./);
-    s.tap(0); // acting on the board clears it
-    expect(s.view.notice).toBeNull();
+    const wrong = (size - 2) * size + (game.puzzle.solution[size - 1] as number);
+    expect(solutionKings).not.toContain(wrong);
+    store.tap(wrong);
+    store.tap(wrong);
+    expect(game.cells[wrong]).toBe(KING);
+    store.useReveal();
+    expect(game.cells[wrong]).toBe(EMPTY);
+    expect(game.solved).toBe(false); // one king is still missing, so the notice stays visible
+    expect(store.view.notice?.text).toMatch(/Took off your king at row \d+, column \d+: it was in the way\./);
+    store.tap(0); // acting on the board clears it
+    expect(store.view.notice).toBeNull();
   });
 
   it('Reveal King is a no-op when switched off in Settings, but the logical hint still works', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.setRevealEnabled(false);
-    s.useReveal();
-    expect(s.game!.revealed.size).toBe(0);
-    expect(s.game!.usedReveal).toBe(false);
-    s.useHint();
-    expect(s.game!.usedLogicHint).toBe(true);
-    expect(s.view.hint).not.toBeNull();
-    s.setRevealEnabled(true);
-    s.useReveal();
-    expect(s.game!.revealed.size).toBe(1);
+    const store = await harness().make();
+    await store.play();
+    store.setRevealEnabled(false);
+    store.useReveal();
+    expect(store.game!.revealed.size).toBe(0);
+    expect(store.game!.usedReveal).toBe(false);
+    store.useHint();
+    expect(store.game!.usedLogicHint).toBe(true);
+    expect(store.view.hint).not.toBeNull();
+    store.setRevealEnabled(true);
+    store.useReveal();
+    expect(store.game!.revealed.size).toBe(1);
   });
 });
 
 describe('restart', () => {
   it('clears the board and revealed kings but keeps the hint flags', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.useHint();
-    s.useReveal();
-    s.tap(0);
-    s.restart();
-    expect(kingsOf(s.game!).length).toBe(0);
-    expect(marksOf(s.game!).length).toBe(0);
-    expect(s.game!.revealed.size).toBe(0);
-    expect(s.game!.usedLogicHint).toBe(true);
-    expect(s.game!.usedReveal).toBe(true);
-    solveByTaps(s);
-    expect(s.data.stats.easy).toEqual({ completed: 1, noHints: 0 }); // not laundered
+    const store = await harness().make();
+    await store.play();
+    store.useHint();
+    store.useReveal();
+    store.tap(0);
+    store.restart();
+    expect(kingsOf(store.game!).length).toBe(0);
+    expect(marksOf(store.game!).length).toBe(0);
+    expect(store.game!.revealed.size).toBe(0);
+    expect(store.game!.usedLogicHint).toBe(true);
+    expect(store.game!.usedReveal).toBe(true);
+    solveByTaps(store);
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0 }); // not laundered
   });
 
   it('a restart of a clean level stays clean', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.tap(1);
-    s.restart();
-    solveByTaps(s);
-    expect(s.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
+    const store = await harness().make();
+    await store.play();
+    store.tap(1);
+    store.restart();
+    solveByTaps(store);
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
   });
 });
 
 describe('difficulty', () => {
   it('can be changed at any time, replaces the standard puzzle, and leaves statistics alone', async () => {
-    const h = harness();
-    const s = await h.make();
-    await s.play();
-    solveByTaps(s);
-    await s.startLevel();
-    s.tap(0);
-    const cancelsBefore = h.calls.cancel;
-    s.setDifficulty('hard');
-    expect(s.difficulty).toBe('hard');
-    expect(s.game).toBeNull();
-    expect(h.calls.cancel).toBeGreaterThan(cancelsBefore);
-    expect(h.calls.prefetch[h.calls.prefetch.length - 1]?.difficulty).toBe('hard');
-    expect(s.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
-    await s.play();
-    expect(s.game!.puzzle.difficulty).toBe('hard');
-    expect(s.game!.level).toBe(1); // Hard has its own counter
+    const rig = harness();
+    const store = await rig.make();
+    await store.play();
+    solveByTaps(store);
+    await store.startLevel();
+    store.tap(0);
+    const cancelsBefore = rig.calls.cancel;
+    store.setDifficulty('hard');
+    expect(store.difficulty).toBe('hard');
+    expect(store.game).toBeNull();
+    expect(rig.calls.cancel).toBeGreaterThan(cancelsBefore);
+    expect(rig.calls.prefetch[rig.calls.prefetch.length - 1]?.difficulty).toBe('hard');
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
+    await store.play();
+    expect(store.game!.puzzle.difficulty).toBe('hard');
+    expect(store.game!.level).toBe(1); // Hard has its own counter
   });
 
   it('every difficulty can be selected and played', async () => {
-    const s = await harness().make();
-    for (const d of ['expert', 'medium', 'hard', 'easy'] as const) {
-      s.setDifficulty(d);
-      await s.play();
-      expect(s.game!.puzzle.difficulty).toBe(d);
+    const store = await harness().make();
+    for (const difficulty of ['expert', 'medium', 'hard', 'easy'] as const) {
+      store.setDifficulty(difficulty);
+      await store.play();
+      expect(store.game!.puzzle.difficulty).toBe(difficulty);
     }
   });
 
   it('setting the same difficulty keeps the puzzle in progress', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.tap(4);
-    const g = s.game;
-    s.setDifficulty('easy');
-    expect(s.game).toBe(g);
+    const store = await harness().make();
+    await store.play();
+    store.tap(4);
+    const game = store.game;
+    store.setDifficulty('easy');
+    expect(store.game).toBe(game);
   });
 
   it('a stale puzzle that arrives after the difficulty changed is discarded', async () => {
-    const kv = memoryStorage();
-    const queue: { resolve: (p: Puzzle) => void; reject: (e: Error) => void; difficulty: Difficulty }[] = [];
+    const storage = memoryStorage();
+    const queue: { resolve: (puzzle: Puzzle) => void; reject: (error: Error) => void; difficulty: Difficulty }[] = [];
     const source: PuzzleProvider = {
-      request: (d) => new Promise<Puzzle>((resolve, reject) => queue.push({ resolve, reject, difficulty: d })),
+      request: (difficulty) => new Promise<Puzzle>((resolve, reject) => queue.push({ resolve, reject, difficulty })),
       prefetch: () => undefined,
-      requestSeeded: (d, seed) => Promise.resolve(generatePuzzle({ difficulty: d, seed })),
+      requestSeeded: (difficulty, seed) => Promise.resolve(generatePuzzle({ difficulty, seed })),
       cancel: () => {
         // mimic PuzzleSource: cancelling rejects whoever is waiting
-        for (const q of queue.splice(0)) q.reject(new CancelledError());
+        for (const queued of queue.splice(0)) queued.reject(new CancelledError());
       },
     };
-    const s = await Store.create({ kv, source, assignColors: (n) => Array.from({ length: n }, (_, i) => i), regionName: (i) => `C${i}` });
-    const starting = s.play();
+    const store = await Store.create({ storage, source, assignColors: (size) => Array.from({ length: size }, (_, i) => i), regionName: (i) => `C${i}` });
+    const starting = store.play();
     expect(queue.length).toBe(1);
-    s.setDifficulty('medium'); // user changes their mind while easy is generating
+    store.setDifficulty('medium'); // user changes their mind while easy is generating
     await Promise.resolve();
     // the store asks again, now for medium
     for (let i = 0; i < 5 && queue.length === 0; i++) await Promise.resolve();
-    expect(queue.map((q) => q.difficulty)).toEqual(['medium']);
+    expect(queue.map((queued) => queued.difficulty)).toEqual(['medium']);
     (queue.shift() as (typeof queue)[number]).resolve(generatePuzzle({ difficulty: 'medium', seed: 1 }));
     await starting;
-    expect(s.game!.puzzle.difficulty).toBe('medium');
+    expect(store.game!.puzzle.difficulty).toBe('medium');
   });
 
   it('two quick Play taps start only one level', async () => {
-    const h = harness();
-    const s = await h.make();
-    const a = s.play();
-    const b = s.play();
-    await Promise.all([a, b]);
-    expect(h.calls.request.length).toBe(1);
+    const rig = harness();
+    const store = await rig.make();
+    const firstPlay = store.play();
+    const secondPlay = store.play();
+    await Promise.all([firstPlay, secondPlay]);
+    expect(rig.calls.request.length).toBe(1);
   });
 });
 
 describe('custom games', () => {
   it('remember the choices and keep the board size within 5 to 15', async () => {
-    const s = await harness().make();
-    expect(s.data.custom).toEqual({ difficulty: 'medium', size: 8 });
-    s.setCustom({ size: 99 });
-    expect(s.data.custom.size).toBe(15);
-    s.setCustom({ size: 12 });
-    expect(s.data.custom.size).toBe(12);
-    s.setCustom({ size: 1 });
-    expect(s.data.custom.size).toBe(5);
-    s.setCustom({ size: 6.4 });
-    expect(s.data.custom.size).toBe(6);
-    s.setCustom({ difficulty: 'expert' });
-    expect(s.data.custom).toEqual({ difficulty: 'expert', size: 6 });
+    const store = await harness().make();
+    expect(store.data.custom).toEqual({ difficulty: 'medium', size: 8 });
+    store.setCustom({ size: 99 });
+    expect(store.data.custom.size).toBe(15);
+    store.setCustom({ size: 12 });
+    expect(store.data.custom.size).toBe(12);
+    store.setCustom({ size: 1 });
+    expect(store.data.custom.size).toBe(5);
+    store.setCustom({ size: 6.4 });
+    expect(store.data.custom.size).toBe(6);
+    store.setCustom({ difficulty: 'expert' });
+    expect(store.data.custom).toEqual({ difficulty: 'expert', size: 6 });
   });
 
   it('start a puzzle of exactly the chosen difficulty and size', async () => {
-    const h = harness();
-    const s = await h.make();
-    s.setCustom({ difficulty: 'hard', size: 6 });
-    await s.startCustom();
-    expect(h.calls.request).toEqual([{ difficulty: 'hard', size: 6 }]);
-    expect(s.game!.mode).toBe('custom');
-    expect(s.game!.puzzle.n).toBe(6);
-    expect(s.game!.puzzle.difficulty).toBe('hard');
+    const rig = harness();
+    const store = await rig.make();
+    store.setCustom({ difficulty: 'hard', size: 6 });
+    await store.startCustom();
+    expect(rig.calls.request).toEqual([{ difficulty: 'hard', size: 6 }]);
+    expect(store.game!.mode).toBe('custom');
+    expect(store.game!.puzzle.n).toBe(6);
+    expect(store.game!.puzzle.difficulty).toBe('hard');
   });
 
   it('every difficulty and size can be started', async () => {
-    const s = await harness().make();
+    const store = await harness().make();
     for (const difficulty of ['easy', 'medium', 'hard', 'expert'] as const) {
       for (const size of [5, 7, 10]) {
-        s.setCustom({ difficulty, size });
-        await s.startCustom();
-        expect(s.game!.puzzle.n).toBe(size);
-        expect(s.game!.puzzle.difficulty).toBe(difficulty);
+        store.setCustom({ difficulty, size });
+        await store.startCustom();
+        expect(store.game!.puzzle.n).toBe(size);
+        expect(store.game!.puzzle.difficulty).toBe(difficulty);
       }
     }
   });
 
   it('boards from 11 x 11 up to 15 x 15 can be started, at every difficulty', async () => {
-    const s = await harness().make();
+    const store = await harness().make();
     const difficulties = ['easy', 'medium', 'hard', 'expert'] as const;
     for (const [i, size] of [11, 12, 13, 14, 15].entries()) {
       const difficulty = difficulties[i % 4] as (typeof difficulties)[number];
-      s.setCustom({ difficulty, size });
-      await s.startCustom();
-      expect(s.game!.puzzle.n).toBe(size);
-      expect(s.game!.puzzle.difficulty).toBe(difficulty);
+      store.setCustom({ difficulty, size });
+      await store.startCustom();
+      expect(store.game!.puzzle.n).toBe(size);
+      expect(store.game!.puzzle.difficulty).toBe(difficulty);
       // every region has its own colour, and a big board uses colours beyond the original ten
-      expect(new Set(s.game!.palette).size).toBe(size);
-      expect(Math.max(...s.game!.palette)).toBeGreaterThanOrEqual(0);
+      expect(new Set(store.game!.palette).size).toBe(size);
+      expect(Math.max(...store.game!.palette)).toBeGreaterThanOrEqual(0);
     }
-    s.setCustom({ difficulty: 'expert', size: 15 });
-    await s.startCustom();
-    expect(s.game!.puzzle.n).toBe(15);
-    expect(s.game!.palette.length).toBe(15);
+    store.setCustom({ difficulty: 'expert', size: 15 });
+    await store.startCustom();
+    expect(store.game!.puzzle.n).toBe(15);
+    expect(store.game!.palette.length).toBe(15);
   }, 120_000);
 
   it('a 15 x 15 custom game plays, completes and counts for nothing, like any other', async () => {
-    const s = await harness().make();
-    s.setCustom({ difficulty: 'easy', size: 15 });
-    await s.startCustom();
-    for (const cell of solution(s)) {
-      s.tap(cell);
-      s.tap(cell);
+    const store = await harness().make();
+    store.setCustom({ difficulty: 'easy', size: 15 });
+    await store.startCustom();
+    for (const cell of solution(store)) {
+      store.tap(cell);
+      store.tap(cell);
     }
-    expect(s.game!.solved).toBe(true);
-    expect(s.view.completion).toMatchObject({ mode: 'custom', level: 0, noHints: true });
-    expect(s.data.stats.easy).toEqual(zero);
+    expect(store.game!.solved).toBe(true);
+    expect(store.view.completion).toMatchObject({ mode: 'custom', level: 0, noHints: true });
+    expect(store.data.stats.easy).toEqual(zero);
   }, 60_000);
 
   it('have no level number', async () => {
-    const s = await harness().make();
-    await s.startCustom();
-    expect(s.game!.level).toBe(0);
-    solveByTaps(s);
-    expect(s.view.completion).toMatchObject({ mode: 'custom', level: 0, noHints: true });
+    const store = await harness().make();
+    await store.startCustom();
+    expect(store.game!.level).toBe(0);
+    solveByTaps(store);
+    expect(store.view.completion).toMatchObject({ mode: 'custom', level: 0, noHints: true });
   });
 
   it('never change any statistics, hints or not', async () => {
-    const s = await harness().make();
-    s.setCustom({ difficulty: 'easy', size: 5 });
-    await s.startCustom();
-    solveByTaps(s); // clean
-    await s.startCustom();
-    s.useHint();
-    solveByTaps(s); // hinted
-    await s.startCustom();
-    s.useReveal();
-    solveByTaps(s); // revealed
-    expect(s.data.stats).toEqual(emptyStats());
-    expect(s.levelFor('easy')).toBe(1);
+    const store = await harness().make();
+    store.setCustom({ difficulty: 'easy', size: 5 });
+    await store.startCustom();
+    solveByTaps(store); // clean
+    await store.startCustom();
+    store.useHint();
+    solveByTaps(store); // hinted
+    await store.startCustom();
+    store.useReveal();
+    solveByTaps(store); // revealed
+    expect(store.data.stats).toEqual(emptyStats());
+    expect(store.levelFor('easy')).toBe(1);
   });
 
   it('do not disturb the numbered levels either side of them', async () => {
-    const s = await harness().make();
-    await s.play();
-    solveByTaps(s);
-    expect(s.levelFor('easy')).toBe(2);
-    await s.startCustom();
-    solveByTaps(s);
-    expect(s.levelFor('easy')).toBe(2); // still 2 after a custom puzzle
-    await s.play();
-    expect(s.game!.mode).toBe('standard');
-    expect(s.game!.level).toBe(2);
+    const store = await harness().make();
+    await store.play();
+    solveByTaps(store);
+    expect(store.levelFor('easy')).toBe(2);
+    await store.startCustom();
+    solveByTaps(store);
+    expect(store.levelFor('easy')).toBe(2); // still 2 after a custom puzzle
+    await store.play();
+    expect(store.game!.mode).toBe('standard');
+    expect(store.game!.level).toBe(2);
   });
 
   it('replace a standard puzzle in hand, and Play replaces a custom one', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.tap(0);
-    expect(s.hasUnsavedProgress('standard')).toBe(true);
-    await s.startCustom();
-    expect(s.game!.mode).toBe('custom');
-    expect(s.hasGameInProgress('standard')).toBe(false);
-    expect(s.hasGameInProgress('custom')).toBe(true);
-    s.tap(1);
-    await s.play(); // a custom puzzle is not a level in progress, so this starts a level
-    expect(s.game!.mode).toBe('standard');
-    expect(s.hasGameInProgress('custom')).toBe(false);
+    const store = await harness().make();
+    await store.play();
+    store.tap(0);
+    expect(store.hasUnsavedProgress('standard')).toBe(true);
+    await store.startCustom();
+    expect(store.game!.mode).toBe('custom');
+    expect(store.hasGameInProgress('standard')).toBe(false);
+    expect(store.hasGameInProgress('custom')).toBe(true);
+    store.tap(1);
+    await store.play(); // a custom puzzle is not a level in progress, so this starts a level
+    expect(store.game!.mode).toBe('standard');
+    expect(store.hasGameInProgress('custom')).toBe(false);
   });
 
   it('survive a change of the standard difficulty on the home screen', async () => {
-    const s = await harness().make();
-    await s.startCustom();
-    s.tap(2);
-    const g = s.game;
-    s.setDifficulty('expert');
-    expect(s.game).toBe(g); // the custom puzzle is still there
-    expect(kingsOf(s.game!).length + marksOf(s.game!).length).toBe(1);
+    const store = await harness().make();
+    await store.startCustom();
+    store.tap(2);
+    const game = store.game;
+    store.setDifficulty('expert');
+    expect(store.game).toBe(game); // the custom puzzle is still there
+    expect(kingsOf(store.game!).length + marksOf(store.game!).length).toBe(1);
     // ...while a standard puzzle would have been dropped
-    await s.play();
-    s.setDifficulty('hard');
-    expect(s.game).toBeNull();
+    await store.play();
+    store.setDifficulty('hard');
+    expect(store.game).toBeNull();
   });
 
   it('can be asked for again with the same settings (a "next puzzle")', async () => {
-    const h = harness();
-    const s = await h.make();
-    s.setCustom({ difficulty: 'medium', size: 7 });
-    await s.startCustom();
-    const first = s.game!.puzzle;
-    await s.startCustom();
-    expect(h.calls.request).toEqual([
+    const rig = harness();
+    const store = await rig.make();
+    store.setCustom({ difficulty: 'medium', size: 7 });
+    await store.startCustom();
+    const first = store.game!.puzzle;
+    await store.startCustom();
+    expect(rig.calls.request).toEqual([
       { difficulty: 'medium', size: 7 },
       { difficulty: 'medium', size: 7 },
     ]);
-    expect(s.game!.puzzle).not.toEqual(first);
-    expect(h.calls.prefetch[h.calls.prefetch.length - 1]).toEqual({ difficulty: 'medium', size: 7 });
+    expect(store.game!.puzzle).not.toEqual(first);
+    expect(rig.calls.prefetch[rig.calls.prefetch.length - 1]).toEqual({ difficulty: 'medium', size: 7 });
   });
 
   it('and standard levels asked for at the same moment both land, in order', async () => {
-    const h = harness();
-    const s = await h.make();
-    const a = s.startLevel();
-    const b = s.startCustom();
-    await Promise.all([a, b]);
-    expect(h.calls.request.length).toBe(2);
-    expect(s.game!.mode).toBe('custom'); // the later request wins
-    expect(s.loading).toBe(false);
+    const rig = harness();
+    const store = await rig.make();
+    const levelStart = store.startLevel();
+    const customStart = store.startCustom();
+    await Promise.all([levelStart, customStart]);
+    expect(rig.calls.request.length).toBe(2);
+    expect(store.game!.mode).toBe('custom'); // the later request wins
+    expect(store.loading).toBe(false);
   });
 
   it('keep a stale size from arriving after the player changed it', async () => {
-    const kv = memoryStorage();
-    const queue: { resolve: (p: Puzzle) => void; reject: (e: Error) => void; size?: number }[] = [];
+    const storage = memoryStorage();
+    const queue: { resolve: (puzzle: Puzzle) => void; reject: (error: Error) => void; size?: number }[] = [];
     const source: PuzzleProvider = {
-      request: (_d, size) => new Promise<Puzzle>((resolve, reject) => queue.push({ resolve, reject, size })),
+      request: (_difficulty, size) => new Promise<Puzzle>((resolve, reject) => queue.push({ resolve, reject, size })),
       prefetch: () => undefined,
-      requestSeeded: (d, seed) => Promise.resolve(generatePuzzle({ difficulty: d, seed })),
+      requestSeeded: (difficulty, seed) => Promise.resolve(generatePuzzle({ difficulty, seed })),
       cancel: () => undefined,
     };
-    const s = await Store.create({ kv, source, assignColors: (n) => Array.from({ length: n }, (_, i) => i), regionName: (i) => `C${i}` });
-    s.setCustom({ difficulty: 'easy', size: 5 });
-    const starting = s.startCustom();
-    expect(queue.map((q) => q.size)).toEqual([5]);
-    s.setCustom({ size: 9 }); // changed their mind while 5x5 was being made
+    const store = await Store.create({ storage, source, assignColors: (size) => Array.from({ length: size }, (_, i) => i), regionName: (i) => `C${i}` });
+    store.setCustom({ difficulty: 'easy', size: 5 });
+    const starting = store.startCustom();
+    expect(queue.map((queued) => queued.size)).toEqual([5]);
+    store.setCustom({ size: 9 }); // changed their mind while 5x5 was being made
     (queue.shift() as (typeof queue)[number]).resolve(generatePuzzle({ difficulty: 'easy', size: 5, seed: 3 }));
     for (let i = 0; i < 6 && queue.length === 0; i++) await Promise.resolve();
-    expect(queue.map((q) => q.size)).toEqual([9]); // asked again for the new size
+    expect(queue.map((queued) => queued.size)).toEqual([9]); // asked again for the new size
     (queue.shift() as (typeof queue)[number]).resolve(generatePuzzle({ difficulty: 'easy', size: 9, seed: 4 }));
     await starting;
-    expect(s.game!.puzzle.n).toBe(9);
+    expect(store.game!.puzzle.n).toBe(9);
   });
 });
 
 describe('persistence across app restarts', () => {
   it('resumes the exact puzzle, board, locks and flags after closing and reopening', async () => {
-    const h = harness();
-    const s1 = await h.make();
-    await s1.play();
-    s1.useHint();
-    s1.useReveal();
-    const revealed = Array.from(s1.game!.revealed)[0] as number;
-    const free = Array.from({ length: s1.game!.puzzle.n * s1.game!.puzzle.n }, (_, i) => i).filter((c) => c !== revealed);
-    const mark = free.find((c) => !solution(s1).includes(c)) as number;
-    s1.tap(mark); // a mark
-    await s1.flush();
+    const rig = harness();
+    const firstStore = await rig.make();
+    await firstStore.play();
+    firstStore.useHint();
+    firstStore.useReveal();
+    const revealed = Array.from(firstStore.game!.revealed)[0] as number;
+    const free = Array.from({ length: firstStore.game!.puzzle.n * firstStore.game!.puzzle.n }, (_, i) => i).filter((call) => call !== revealed);
+    const mark = free.find((call) => !solution(firstStore).includes(call)) as number;
+    firstStore.tap(mark); // a mark
+    await firstStore.flush();
 
-    const s2 = await h.make(); // "reopen the app" with the same storage
-    expect(s2.game).not.toBeNull();
-    expect(s2.game!.mode).toBe('standard');
-    expect(s2.game!.puzzle).toEqual(s1.game!.puzzle);
-    expect(Array.from(s2.game!.cells)).toEqual(Array.from(s1.game!.cells));
-    expect(Array.from(s2.game!.revealed)).toEqual([revealed]);
-    expect(s2.game!.usedLogicHint).toBe(true);
-    expect(s2.game!.usedReveal).toBe(true);
-    expect(s2.game!.level).toBe(s1.game!.level);
-    expect(s2.game!.palette).toEqual(s1.game!.palette);
-    s2.tap(revealed);
-    expect(s2.game!.cells[revealed]).toBe(KING); // still locked after reopening
+    const secondStore = await rig.make(); // "reopen the app" with the same storage
+    expect(secondStore.game).not.toBeNull();
+    expect(secondStore.game!.mode).toBe('standard');
+    expect(secondStore.game!.puzzle).toEqual(firstStore.game!.puzzle);
+    expect(Array.from(secondStore.game!.cells)).toEqual(Array.from(firstStore.game!.cells));
+    expect(Array.from(secondStore.game!.revealed)).toEqual([revealed]);
+    expect(secondStore.game!.usedLogicHint).toBe(true);
+    expect(secondStore.game!.usedReveal).toBe(true);
+    expect(secondStore.game!.level).toBe(firstStore.game!.level);
+    expect(secondStore.game!.palette).toEqual(firstStore.game!.palette);
+    secondStore.tap(revealed);
+    expect(secondStore.game!.cells[revealed]).toBe(KING); // still locked after reopening
   });
 
   it('keeps every difficulty counter, the settings and the selection after reopening', async () => {
-    const h = harness();
-    const s1 = await h.make();
-    s1.setTheme('light');
-    s1.setRevealEnabled(false);
-    await s1.play();
-    solveByTaps(s1); // easy clean
-    s1.setDifficulty('hard');
-    await s1.play();
-    s1.useHint();
-    solveByTaps(s1); // hard hinted
-    await s1.flush();
-    const s2 = await h.make();
-    expect(s2.data.stats).toEqual({ easy: { completed: 1, noHints: 1 }, medium: zero, hard: { completed: 1, noHints: 0 }, expert: zero });
-    expect(s2.data.settings).toEqual(settings({ theme: 'light', revealEnabled: false }));
-    expect(s2.difficulty).toBe('hard');
-    expect(s2.game).toBeNull(); // the finished level is not resumed
-    expect(s2.level).toBe(2); // Hard's next level
-    expect(s2.levelFor('easy')).toBe(2);
-    expect(s2.levelFor('medium')).toBe(1);
+    const rig = harness();
+    const firstStore = await rig.make();
+    firstStore.setTheme('light');
+    firstStore.setRevealEnabled(false);
+    await firstStore.play();
+    solveByTaps(firstStore); // easy clean
+    firstStore.setDifficulty('hard');
+    await firstStore.play();
+    firstStore.useHint();
+    solveByTaps(firstStore); // hard hinted
+    await firstStore.flush();
+    const secondStore = await rig.make();
+    expect(secondStore.data.stats).toEqual({ easy: { completed: 1, noHints: 1 }, medium: zero, hard: { completed: 1, noHints: 0 }, expert: zero });
+    expect(secondStore.data.settings).toEqual(settings({ theme: 'light', revealEnabled: false }));
+    expect(secondStore.difficulty).toBe('hard');
+    expect(secondStore.game).toBeNull(); // the finished level is not resumed
+    expect(secondStore.level).toBe(2); // Hard's next level
+    expect(secondStore.levelFor('easy')).toBe(2);
+    expect(secondStore.levelFor('medium')).toBe(1);
   });
 
   it('resumes a custom puzzle as a custom puzzle, with its settings, and still no counter', async () => {
-    const h = harness();
-    const s1 = await h.make();
-    s1.setCustom({ difficulty: 'expert', size: 6 });
-    await s1.startCustom();
-    s1.tap(5);
-    await s1.flush();
-    const s2 = await h.make();
-    expect(s2.game).not.toBeNull();
-    expect(s2.game!.mode).toBe('custom');
-    expect(s2.game!.level).toBe(0);
-    expect(s2.game!.puzzle.n).toBe(6);
-    expect(s2.game!.puzzle.difficulty).toBe('expert');
-    expect(s2.game!.cells[5]).toBe(MARK);
-    expect(s2.data.custom).toEqual({ difficulty: 'expert', size: 6 });
-    solveByTaps(s2);
-    expect(s2.data.stats).toEqual(emptyStats());
+    const rig = harness();
+    const firstStore = await rig.make();
+    firstStore.setCustom({ difficulty: 'expert', size: 6 });
+    await firstStore.startCustom();
+    firstStore.tap(5);
+    await firstStore.flush();
+    const secondStore = await rig.make();
+    expect(secondStore.game).not.toBeNull();
+    expect(secondStore.game!.mode).toBe('custom');
+    expect(secondStore.game!.level).toBe(0);
+    expect(secondStore.game!.puzzle.n).toBe(6);
+    expect(secondStore.game!.puzzle.difficulty).toBe('expert');
+    expect(secondStore.game!.cells[5]).toBe(MARK);
+    expect(secondStore.data.custom).toEqual({ difficulty: 'expert', size: 6 });
+    solveByTaps(secondStore);
+    expect(secondStore.data.stats).toEqual(emptyStats());
   });
 
   it('remembers custom choices even when no custom puzzle was started', async () => {
-    const h = harness();
-    const s1 = await h.make();
-    s1.setCustom({ difficulty: 'hard', size: 9 });
-    await s1.flush();
-    expect((await h.make()).data.custom).toEqual({ difficulty: 'hard', size: 9 });
+    const rig = harness();
+    const firstStore = await rig.make();
+    firstStore.setCustom({ difficulty: 'hard', size: 9 });
+    await firstStore.flush();
+    expect((await rig.make()).data.custom).toEqual({ difficulty: 'hard', size: 9 });
   });
 
   it('survives a corrupted save by starting fresh instead of crashing', async () => {
-    const kv = memoryStorage({ [STORAGE_KEY]: '{"v":2,"stats":' });
-    const s = await harness(kv).make();
-    expect(s.data.stats).toEqual(emptyStats());
-    await s.play();
-    expect(s.game).not.toBeNull();
+    const storage = memoryStorage({ [STORAGE_KEY]: '{"v":2,"stats":' });
+    const store = await harness(storage).make();
+    expect(store.data.stats).toEqual(emptyStats());
+    await store.play();
+    expect(store.game).not.toBeNull();
   });
 
   it('remembers recent layouts (bounded) so they are not repeated', async () => {
-    const h = harness();
-    const s = await h.make();
-    await s.play();
-    expect(s.data.recent.length).toBe(1);
-    for (let i = 0; i < 4; i++) await s.startLevel();
-    expect(s.data.recent.length).toBe(5);
-    expect(new Set(s.data.recent).size).toBe(5);
-    await s.startCustom(); // custom puzzles are remembered too
-    expect(s.data.recent.length).toBe(6);
+    const rig = harness();
+    const store = await rig.make();
+    await store.play();
+    expect(store.data.recent.length).toBe(1);
+    for (let i = 0; i < 4; i++) await store.startLevel();
+    expect(store.data.recent.length).toBe(5);
+    expect(new Set(store.data.recent).size).toBe(5);
+    await store.startCustom(); // custom puzzles are remembered too
+    expect(store.data.recent.length).toBe(6);
   });
 
   it('writes are queued and the latest state always wins', async () => {
-    const h = harness();
-    const s = await h.make();
-    await s.play();
-    for (let i = 0; i < 20; i++) s.tap(i % 4);
-    await s.flush();
-    const stored = JSON.parse(h.kv.data.get(STORAGE_KEY) as string);
+    const rig = harness();
+    const store = await rig.make();
+    await store.play();
+    for (let i = 0; i < 20; i++) store.tap(i % 4);
+    await store.flush();
+    const stored = JSON.parse(rig.kv.data.get(STORAGE_KEY) as string);
     expect(stored.v).toBe(4);
-    expect(stored.game.cells).toBe(Array.from(s.game!.cells).join(''));
+    expect(stored.game.cells).toBe(Array.from(store.game!.cells).join(''));
   });
 });
 
 /** A fingertip: down at `at` ms, over `path`, up. */
-function finger(s: Store, cell: number, at: number, path: number[] = []): void {
-  s.touchDown(cell, at);
-  for (const c of path) s.touchDrag(c);
-  s.touchUp();
+function finger(store: Store, cell: number, at: number, path: number[] = []): void {
+  store.touchDown(cell, at);
+  for (const cell of path) store.touchDrag(cell);
+  store.touchUp();
 }
 
 /** Solve by double taps, spaced out so that different cells never count as one double tap. */
-function solveByDoubleTaps(s: Store, from = 0): number {
-  let t = from;
-  for (const cell of solution(s)) {
-    finger(s, cell, t);
-    finger(s, cell, t + 100);
-    t += 1000;
+function solveByDoubleTaps(store: Store, from = 0): number {
+  let target = from;
+  for (const cell of solution(store)) {
+    finger(store, cell, target);
+    finger(store, cell, target + 100);
+    target += 1000;
   }
-  return t;
+  return target;
 }
 
 describe('touch: taps, double taps and drags on the board', () => {
   it('a tap puts an X, another slow tap takes it away', async () => {
-    const s = await harness().make();
-    await s.play();
-    finger(s, 7, 0);
-    expect(s.game!.cells[7]).toBe(MARK);
-    expect(s.view.selected).toBe(7);
-    finger(s, 7, 2000);
-    expect(s.game!.cells[7]).toBe(EMPTY);
+    const store = await harness().make();
+    await store.play();
+    finger(store, 7, 0);
+    expect(store.game!.cells[7]).toBe(MARK);
+    expect(store.view.selected).toBe(7);
+    finger(store, 7, 2000);
+    expect(store.game!.cells[7]).toBe(EMPTY);
   });
 
   it('two quick taps make a king', async () => {
-    const s = await harness().make();
-    await s.play();
-    finger(s, 7, 0);
-    finger(s, 7, 120);
-    expect(s.game!.cells[7]).toBe(KING);
-    expect(kingsOf(s.game!)).toEqual([7]);
+    const store = await harness().make();
+    await store.play();
+    finger(store, 7, 0);
+    finger(store, 7, 120);
+    expect(store.game!.cells[7]).toBe(KING);
+    expect(kingsOf(store.game!)).toEqual([7]);
   });
 
   it('a tap on a king takes it off (when the finger lifts)', async () => {
-    const s = await harness().make();
-    await s.play();
-    finger(s, 7, 0);
-    finger(s, 7, 100);
-    s.touchDown(7, 5000);
-    expect(s.game!.cells[7]).toBe(KING);
-    s.touchUp();
-    expect(s.game!.cells[7]).toBe(EMPTY);
+    const store = await harness().make();
+    await store.play();
+    finger(store, 7, 0);
+    finger(store, 7, 100);
+    store.touchDown(7, 5000);
+    expect(store.game!.cells[7]).toBe(KING);
+    store.touchUp();
+    expect(store.game!.cells[7]).toBe(EMPTY);
   });
 
   it('solving the puzzle with double taps completes it, exactly like the keyboard route', async () => {
-    const s = await harness().make();
-    await s.play();
-    solveByDoubleTaps(s);
-    expect(s.game!.solved).toBe(true);
-    expect(s.view.completion).toMatchObject({ mode: 'standard', level: 1, noHints: true });
-    expect(s.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
-    expect(s.data.game).toBeNull();
+    const store = await harness().make();
+    await store.play();
+    solveByDoubleTaps(store);
+    expect(store.game!.solved).toBe(true);
+    expect(store.view.completion).toMatchObject({ mode: 'standard', level: 1, noHints: true });
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
+    expect(store.data.game).toBeNull();
   });
 
   it('a hint is dismissed by the first touch', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.useHint();
-    expect(s.view.hint).not.toBeNull();
-    s.touchDown(0, 0);
-    expect(s.view.hint).toBeNull();
-    s.touchUp();
+    const store = await harness().make();
+    await store.play();
+    store.useHint();
+    expect(store.view.hint).not.toBeNull();
+    store.touchDown(0, 0);
+    expect(store.view.hint).toBeNull();
+    store.touchUp();
   });
 
   it('a drag from an empty cell fills the cells it crosses with X, and kings are left alone', async () => {
-    const s = await harness().make();
-    await s.play();
-    const n = s.game!.puzzle.n;
-    finger(s, 2, 0);
-    finger(s, 2, 100); // a king at 2 (the first row, third column)
-    finger(s, 0, 5000, Array.from({ length: n - 1 }, (_, i) => i + 1)); // across the first row
-    expect(s.game!.cells[2]).toBe(KING);
-    for (let c = 0; c < n; c++) if (c !== 2) expect(s.game!.cells[c]).toBe(MARK);
+    const store = await harness().make();
+    await store.play();
+    const size = store.game!.puzzle.n;
+    finger(store, 2, 0);
+    finger(store, 2, 100); // a king at 2 (the first row, third column)
+    finger(store, 0, 5000, Array.from({ length: size - 1 }, (_, i) => i + 1)); // across the first row
+    expect(store.game!.cells[2]).toBe(KING);
+    for (let cell = 0; cell < size; cell++) if (cell !== 2) expect(store.game!.cells[cell]).toBe(MARK);
   });
 
   it('a drag from an X clears the X it crosses', async () => {
-    const s = await harness().make();
-    await s.play();
-    const n = s.game!.puzzle.n;
-    finger(s, 0, 0, Array.from({ length: n - 1 }, (_, i) => i + 1)); // X along the first row
-    expect(marksOf(s.game!).length).toBe(n);
-    finger(s, 0, 5000, Array.from({ length: n - 1 }, (_, i) => i + 1)); // press an X, drag: clears
-    expect(marksOf(s.game!).length).toBe(0);
+    const store = await harness().make();
+    await store.play();
+    const size = store.game!.puzzle.n;
+    finger(store, 0, 0, Array.from({ length: size - 1 }, (_, i) => i + 1)); // X along the first row
+    expect(marksOf(store.game!).length).toBe(size);
+    finger(store, 0, 5000, Array.from({ length: size - 1 }, (_, i) => i + 1)); // press an X, drag: clears
+    expect(marksOf(store.game!).length).toBe(0);
   });
 
   it('saves once when the finger lifts, not at every cell of a drag', async () => {
-    const kv = memoryStorage();
+    const storage = memoryStorage();
     const sets: string[] = [];
-    const counting = { ...kv, set: (key: string, value: string) => (sets.push(key), kv.set(key, value)) };
-    const s = await harness(counting).make();
-    await s.play();
-    await s.flush();
+    const counting = { ...storage, set: (key: string, value: string) => (sets.push(key), storage.set(key, value)) };
+    const store = await harness(counting).make();
+    await store.play();
+    await store.flush();
     sets.length = 0;
-    const n = s.game!.puzzle.n;
-    s.touchDown(0, 0);
-    for (let c = 1; c < n; c++) s.touchDrag(c);
-    await s.flush();
+    const size = store.game!.puzzle.n;
+    store.touchDown(0, 0);
+    for (let cell = 1; cell < size; cell++) store.touchDrag(cell);
+    await store.flush();
     expect(sets.length).toBe(0); // still down: nothing written yet
-    s.touchUp();
-    await s.flush();
+    store.touchUp();
+    await store.flush();
     expect(sets.length).toBe(1);
-    const stored = JSON.parse(kv.data.get(STORAGE_KEY) as string);
-    expect(stored.game.cells.slice(0, n)).toBe('1'.repeat(n));
+    const stored = JSON.parse(storage.data.get(STORAGE_KEY) as string);
+    expect(stored.game.cells.slice(0, size)).toBe('1'.repeat(size));
   });
 
   it('a touch that changes nothing writes nothing', async () => {
-    const kv = memoryStorage();
+    const storage = memoryStorage();
     const sets: string[] = [];
-    const counting = { ...kv, set: (key: string, value: string) => (sets.push(key), kv.set(key, value)) };
-    const s = await harness(counting).make();
-    await s.play();
-    s.useReveal();
-    const locked = [...s.game!.revealed][0] as number;
-    await s.flush();
+    const counting = { ...storage, set: (key: string, value: string) => (sets.push(key), storage.set(key, value)) };
+    const store = await harness(counting).make();
+    await store.play();
+    store.useReveal();
+    const locked = [...store.game!.revealed][0] as number;
+    await store.flush();
     sets.length = 0;
-    finger(s, locked, 0);
-    await s.flush();
+    finger(store, locked, 0);
+    await store.flush();
     expect(sets.length).toBe(0);
   });
 
   it('only redraws a drag when something changed', async () => {
-    const s = await harness().make();
-    await s.play();
-    finger(s, 0, 0);
-    finger(s, 0, 100); // a king on cell 0
+    const store = await harness().make();
+    await store.play();
+    finger(store, 0, 0);
+    finger(store, 0, 100); // a king on cell 0
     let redraws = 0;
-    s.subscribe(() => redraws++);
-    s.touchDown(0, 9000); // press the king: nothing happens until it lifts
+    store.subscribe(() => redraws++);
+    store.touchDown(0, 9000); // press the king: nothing happens until it lifts
     const afterDown = redraws;
-    s.touchDrag(1); // a drag from a king paints nothing
-    s.touchDrag(2);
+    store.touchDrag(1); // a drag from a king paints nothing
+    store.touchDrag(2);
     expect(redraws).toBe(afterDown);
-    s.touchUp();
+    store.touchUp();
   });
 
   it('never changes a revealed king, and shakes it instead', async () => {
-    const s = await harness().make();
-    await s.play();
-    s.useReveal();
-    const locked = [...s.game!.revealed][0] as number;
-    const before = Array.from(s.game!.cells);
-    finger(s, locked, 0);
-    finger(s, locked, 100);
-    expect(Array.from(s.game!.cells)).toEqual(before);
-    expect(s.view.lockedFlash).toBe(locked);
+    const store = await harness().make();
+    await store.play();
+    store.useReveal();
+    const locked = [...store.game!.revealed][0] as number;
+    const before = Array.from(store.game!.cells);
+    finger(store, locked, 0);
+    finger(store, locked, 100);
+    expect(Array.from(store.game!.cells)).toEqual(before);
+    expect(store.view.lockedFlash).toBe(locked);
   });
 
   it('is ignored with no game, out of range, after solving, and for a second finger', async () => {
-    const s = await harness().make();
-    expect(() => finger(s, 0, 0)).not.toThrow();
-    await s.play();
-    finger(s, -1, 0);
-    finger(s, 9999, 0);
-    expect(marksOf(s.game!).length + kingsOf(s.game!).length).toBe(0);
-    s.touchDown(1, 0);
-    s.touchDown(2, 10); // a second finger while the first is down
-    s.touchUp();
-    expect(marksOf(s.game!)).toEqual([1]);
-    solveByDoubleTaps(s, 10000);
-    expect(s.game!.solved).toBe(true);
-    const before = Array.from(s.game!.cells);
-    finger(s, 0, 99999);
-    expect(Array.from(s.game!.cells)).toEqual(before);
+    const store = await harness().make();
+    expect(() => finger(store, 0, 0)).not.toThrow();
+    await store.play();
+    finger(store, -1, 0);
+    finger(store, 9999, 0);
+    expect(marksOf(store.game!).length + kingsOf(store.game!).length).toBe(0);
+    store.touchDown(1, 0);
+    store.touchDown(2, 10); // a second finger while the first is down
+    store.touchUp();
+    expect(marksOf(store.game!)).toEqual([1]);
+    solveByDoubleTaps(store, 10000);
+    expect(store.game!.solved).toBe(true);
+    const before = Array.from(store.game!.cells);
+    finger(store, 0, 99999);
+    expect(Array.from(store.game!.cells)).toEqual(before);
   });
 
   it('forgets a half-finished double tap when the level is restarted', async () => {
-    const s = await harness().make();
-    await s.play();
-    finger(s, 3, 0); // X on 3
-    s.restart();
-    finger(s, 3, 100); // would have been the second tap
-    expect(s.game!.cells[3]).toBe(MARK); // just an X, not a king
+    const store = await harness().make();
+    await store.play();
+    finger(store, 3, 0); // X on 3
+    store.restart();
+    finger(store, 3, 100); // would have been the second tap
+    expect(store.game!.cells[3]).toBe(MARK); // just an X, not a king
   });
 
   it('works the same in a custom game', async () => {
-    const s = await harness().make();
-    s.setCustom({ difficulty: 'hard', size: 6 });
-    await s.startCustom();
-    solveByDoubleTaps(s);
-    expect(s.game!.solved).toBe(true);
-    expect(s.view.completion).toMatchObject({ mode: 'custom', level: 0, noHints: true });
-    expect(s.data.stats.hard).toEqual(zero);
+    const store = await harness().make();
+    store.setCustom({ difficulty: 'hard', size: 6 });
+    await store.startCustom();
+    solveByDoubleTaps(store);
+    expect(store.game!.solved).toBe(true);
+    expect(store.view.completion).toMatchObject({ mode: 'custom', level: 0, noHints: true });
+    expect(store.data.stats.hard).toEqual(zero);
   });
 });
 
 describe('delete all data', () => {
   /** Play a bit, change everything there is to change, and leave a custom game in progress. */
-  async function wellUsed(h: ReturnType<typeof harness>): Promise<Store> {
-    const s = await h.make();
-    await s.play();
-    solveByTaps(s);
-    s.setTheme('light');
-    s.setRevealEnabled(false);
-    s.setDifficulty('hard');
-    s.setCustom({ difficulty: 'expert', size: 7 });
-    await s.startCustom();
-    s.tap(0);
-    await s.flush();
-    return s;
+  async function wellUsed(rig: ReturnType<typeof harness>): Promise<Store> {
+    const store = await rig.make();
+    await store.play();
+    solveByTaps(store);
+    store.setTheme('light');
+    store.setRevealEnabled(false);
+    store.setDifficulty('hard');
+    store.setCustom({ difficulty: 'expert', size: 7 });
+    await store.startCustom();
+    store.tap(0);
+    await store.flush();
+    return store;
   }
 
   it('returns the store to a fresh install and erases the stored copy', async () => {
-    const h = harness();
-    const s = await wellUsed(h);
-    expect(h.kv.data.has(STORAGE_KEY)).toBe(true);
-    expect(s.data.stats.easy.completed).toBe(1);
+    const rig = harness();
+    const store = await wellUsed(rig);
+    expect(rig.kv.data.has(STORAGE_KEY)).toBe(true);
+    expect(store.data.stats.easy.completed).toBe(1);
 
-    await s.deleteAllData();
+    await store.deleteAllData();
 
-    expect(s.data).toEqual(defaultData());
-    expect(s.game).toBeNull();
-    expect(s.view.hint).toBeNull();
-    expect(s.view.completion).toBeNull();
-    expect(h.kv.data.has(STORAGE_KEY)).toBe(false);
-    expect(s.level).toBe(1);
-    expect(s.hasGameInProgress()).toBe(false);
+    expect(store.data).toEqual(defaultData());
+    expect(store.game).toBeNull();
+    expect(store.view.hint).toBeNull();
+    expect(store.view.completion).toBeNull();
+    expect(rig.kv.data.has(STORAGE_KEY)).toBe(false);
+    expect(store.level).toBe(1);
+    expect(store.hasGameInProgress()).toBe(false);
   });
 
   it('is what a fresh launch sees afterwards', async () => {
-    const h = harness();
-    const s = await wellUsed(h);
-    await s.deleteAllData();
-    const reopened = await h.make();
+    const rig = harness();
+    const store = await wellUsed(rig);
+    await store.deleteAllData();
+    const reopened = await rig.make();
     expect(reopened.data).toEqual(defaultData());
     expect(reopened.game).toBeNull();
   });
 
   it('is not undone by a save that was still queued', async () => {
-    const h = harness();
-    const s = await h.make();
-    await s.play();
-    s.tap(0); // queues a write
-    s.tap(1);
-    await s.deleteAllData(); // no flush before
-    expect(h.kv.data.has(STORAGE_KEY)).toBe(false);
+    const rig = harness();
+    const store = await rig.make();
+    await store.play();
+    store.tap(0); // queues a write
+    store.tap(1);
+    await store.deleteAllData(); // no flush before
+    expect(rig.kv.data.has(STORAGE_KEY)).toBe(false);
   });
 
   it('leaves the app working: a new game starts at level 1 and is saved again', async () => {
-    const h = harness();
-    const s = await wellUsed(h);
-    await s.deleteAllData();
-    await s.play();
-    expect(s.game!.level).toBe(1);
-    expect(s.game!.puzzle.difficulty).toBe('easy');
-    await s.flush();
-    expect(h.kv.data.has(STORAGE_KEY)).toBe(true);
-    expect(JSON.parse(h.kv.data.get(STORAGE_KEY) as string).stats.easy.completed).toBe(0);
+    const rig = harness();
+    const store = await wellUsed(rig);
+    await store.deleteAllData();
+    await store.play();
+    expect(store.game!.level).toBe(1);
+    expect(store.game!.puzzle.difficulty).toBe('easy');
+    await store.flush();
+    expect(rig.kv.data.has(STORAGE_KEY)).toBe(true);
+    expect(JSON.parse(rig.kv.data.get(STORAGE_KEY) as string).stats.easy.completed).toBe(0);
   });
 
   it('tells the puzzle source to stop what it was making and prepares the default', async () => {
-    const h = harness();
-    const s = await wellUsed(h);
-    const cancels = h.calls.cancel;
-    h.calls.prefetch.length = 0;
-    await s.deleteAllData();
-    expect(h.calls.cancel).toBe(cancels + 1);
-    expect(h.calls.prefetch).toEqual([{ difficulty: 'easy', size: undefined }]);
+    const rig = harness();
+    const store = await wellUsed(rig);
+    const cancels = rig.calls.cancel;
+    rig.calls.prefetch.length = 0;
+    await store.deleteAllData();
+    expect(rig.calls.cancel).toBe(cancels + 1);
+    expect(rig.calls.prefetch).toEqual([{ difficulty: 'easy', size: undefined }]);
   });
 
   it('throws away a puzzle that was still being made, instead of starting a game from it', async () => {
-    const kv = memoryStorage();
-    let release: (p: Puzzle) => void = () => undefined;
+    const storage = memoryStorage();
+    let release: (puzzle: Puzzle) => void = () => undefined;
     const slow: PuzzleProvider = {
       request: () => new Promise<Puzzle>((resolve) => (release = resolve)),
       prefetch: () => undefined,
-      requestSeeded: (d, seed) => Promise.resolve(generatePuzzle({ difficulty: d, seed })),
+      requestSeeded: (difficulty, seed) => Promise.resolve(generatePuzzle({ difficulty, seed })),
       cancel: () => undefined, // a source that does not manage to cancel in time
     };
-    const s = await Store.create({
-      kv,
+    const store = await Store.create({
+      storage,
       source: slow,
-      assignColors: (n) => Array.from({ length: n }, (_, i) => i),
+      assignColors: (size) => Array.from({ length: size }, (_, i) => i),
       regionName: (i) => `Colour${i}`,
     });
-    const starting = s.play();
-    expect(s.loading).toBe(true);
-    await s.deleteAllData();
+    const starting = store.play();
+    expect(store.loading).toBe(true);
+    await store.deleteAllData();
     release(generatePuzzle({ difficulty: 'easy', seed: 4 }));
     await starting;
-    expect(s.game).toBeNull();
-    expect(s.loading).toBe(false);
-    expect(kv.data.has(STORAGE_KEY)).toBe(false);
+    expect(store.game).toBeNull();
+    expect(store.loading).toBe(false);
+    expect(storage.data.has(STORAGE_KEY)).toBe(false);
   });
 
   it('notifies the screens so they can show the fresh state', async () => {
-    const h = harness();
-    const s = await wellUsed(h);
+    const rig = harness();
+    const store = await wellUsed(rig);
     let notified = 0;
-    s.subscribe(() => notified++);
-    await s.deleteAllData();
+    store.subscribe(() => notified++);
+    await store.deleteAllData();
     expect(notified).toBeGreaterThan(0);
   });
 });

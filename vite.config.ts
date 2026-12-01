@@ -13,6 +13,9 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     assetsInlineLimit: 0,
+    // Keep the built JS and CSS readable: real names, one statement per line, no mangling.
+    minify: false,
+    cssMinify: false,
   },
   // Classic (iife) workers are widely supported across browsers.
   worker: { format: 'iife' },

@@ -11,22 +11,12 @@
     "serve": "vite build && vite preview --host 0.0.0.0 --port 4173 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "bench": "vite-node scripts/benchmark.ts",
-    "check:palette": "vite-node scripts/check-palette.ts",
-    "icon": "node scripts/make-icon.mjs",
-    "qa:e2e": "node scripts/qa/e2e.mjs",
-    "qa:e2e:prod": "node scripts/qa/e2e.mjs --prod",
-    "qa:layout": "node scripts/qa/layout.mjs",
-    "qa:perf": "node scripts/qa/perf.mjs",
     "pages": "node scripts/sync-pages.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "playwright-core": "^1.65.1",
-    "puppeteer-core": "^25.17.0",
     "typescript": "^5.9.0",
     "vite": "^7.0.0",
-    "vite-node": "^3.2.0",
     "vitest": "^3.2.0"
   }
 }
