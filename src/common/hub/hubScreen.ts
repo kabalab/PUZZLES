@@ -2,6 +2,8 @@ import { dateKey, peekDailyProgress, formatDate } from '../utils/daily';
 import { siteTheme, type Theme } from '../ui/theme';
 import { confirmSheet, openSheet, createSegmentedControl } from '../ui/components';
 import { createElement } from '../ui/dom';
+import { ICONS } from '../ui/icons';
+import { peekStreak } from '../utils/streak';
 import { GAMES } from './gameRegistry';
 
 const SETTINGS_ICON =
@@ -27,14 +29,22 @@ export function createHubScreen(host: HTMLElement): HubScreen {
 
   const cards = GAMES.map((game) => {
     const badge = createElement('span', { class: 'chip hub-badge' });
+    const streakCount = createElement('span', null, '0');
+    const streak = createElement('span', { class: 'chip chip-streak hub-streak' }, createElement('span', { html: ICONS.flame }), streakCount);
     const link = createElement(
       'a',
       { class: 'hub-card', href: `#/${game.id}`, 'data-game': game.id, 'aria-label': `${game.name}: ${game.tagline}` },
       createElement('span', { class: 'hub-icon', html: game.icon }),
-      createElement('span', { class: 'hub-text' }, createElement('span', { class: 'hub-name' }, game.name), createElement('span', { class: 'hub-tag' }, game.tagline), badge),
+      createElement(
+        'span',
+        { class: 'hub-text' },
+        createElement('span', { class: 'hub-name' }, game.name),
+        createElement('span', { class: 'hub-tag' }, game.tagline),
+        createElement('span', { class: 'hub-chips' }, badge, streak),
+      ),
       createElement('span', { class: 'chev', html: CHEVRON_ICON }),
     );
-    return { game, link, badge };
+    return { game, link, badge, streak, streakCount };
   });
 
   const openSettings = (): void => {
@@ -111,11 +121,15 @@ export function createHubScreen(host: HTMLElement): HubScreen {
     element,
     refresh() {
       dateLine.textContent = `Today \u00b7 ${formatDate(dateKey())}`;
-      for (const { game, badge } of cards) {
-        const progress = peekDailyProgress(game.storageKey);
+      for (const { game, badge, streak, streakCount } of cards) {
+        const progress = peekDailyProgress(game.storageKey, dateKey(), game.dailyCount);
         badge.hidden = false;
         badge.dataset.state = progress.done === progress.total ? 'done' : progress.done + progress.playing > 0 ? 'some' : 'none';
         badge.textContent = progress.done === progress.total ? 'Daily complete' : `Daily ${progress.done}/${progress.total}`;
+        const days = peekStreak(game.storageKey);
+        streakCount.textContent = String(days);
+        streak.classList.toggle('lit', days > 0);
+        streak.setAttribute('aria-label', `${days}-day daily streak`);
       }
     },
   };

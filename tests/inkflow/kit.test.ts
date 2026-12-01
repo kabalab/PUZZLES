@@ -3,10 +3,13 @@ import type { Difficulty } from '../../src/common/gameKit/gameDefinition';
 import { GameStore, type PuzzleSource } from '../../src/common/gameKit/gameStore';
 import { generateInkPuzzle } from '../../src/inkflow/engine/generator';
 import { addDrawing, defaultExtra, GALLERY_LIMIT, parseInkExtra, type InkExtra } from '../../src/inkflow/saveData';
-import { inkflowDefinition, inkSolution, parseInkPuzzle } from '../../src/inkflow/gameDefinition';
+import { inkflowDefinition, inkSolution, parseInkPuzzle, SETTING_AUTO_X } from '../../src/inkflow/gameDefinition';
 import { RibbonController } from '../../src/inkflow/ui/ribbon/ribbonController';
 import { portRow } from '../../src/inkflow/engine/ribbon';
-import { BLANK, INK_A, RIBBON_SIZE, type InkBoard, type InkPuzzle } from '../../src/inkflow/engine/types';
+import { AUTO_MARK, BLANK, INK_A, PUZZLE_FORMAT, RIBBON_SIZE, type InkBoard, type InkPuzzle } from '../../src/inkflow/engine/types';
+import { boardGeometry } from '../../src/inkflow/engine/geometry';
+import { withAutoMarks } from '../../src/inkflow/engine/hints';
+import { DAILY_DIFFICULTIES } from '../../src/common/utils/daily';
 import { createMemoryStorage } from '../../src/common/utils/storage';
 
 const source = (): PuzzleSource<InkPuzzle> & { calls: { difficulty: Difficulty; seed: number | null; variant: string }[] } => {
@@ -151,6 +154,94 @@ describe('the kit with Inkflow', () => {
   });
 });
 
+describe('the kit: clock, streak, Auto-X and tutorial', () => {
+  it('keeps the clock running on the next level while the game is on screen', async () => {
+    const { store } = await makeStore();
+    await store.startSeeded('easy', 31, 'one');
+    store.resumeClock();
+    expect(store.clockRunning).toBe(true);
+    store.commit(inkSolution(store.game!.puzzle));
+    expect(store.clockRunning).toBe(false);
+    await store.nextLevel();
+    expect(store.game!.solved).toBe(false);
+    expect(store.clockRunning).toBe(true);
+    // with the game screen put away, the new level waits for it
+    store.pauseClock();
+    store.commit(inkSolution(store.game!.puzzle));
+    await store.nextLevel();
+    expect(store.clockRunning).toBe(false);
+  });
+
+  it('counts a day once all its dailies are solved, and loses the streak after a missed day', async () => {
+    const storage = createMemoryStorage();
+    const solveSet = async (store: GameStore<InkPuzzle, InkBoard>, date: string, variant: string): Promise<void> => {
+      for (const difficulty of DAILY_DIFFICULTIES) {
+        await store.openDaily(difficulty, date, variant);
+        store.commit(inkSolution(store.game!.puzzle));
+      }
+      await store.flush();
+    };
+    const first = await makeStore(storage, '2026-11-27');
+    expect(first.store.dailyTotal()).toBe(8);
+    await first.store.openDaily('easy', '2026-11-27', 'one');
+    first.store.commit(inkSolution(first.store.game!.puzzle));
+    expect(first.store.streak()).toBe(0);
+    // one ink's four are not a whole day: the two-ink four are part of it too
+    await solveSet(first.store, '2026-11-27', 'one');
+    expect(first.store.dailiesDoneAll('2026-11-27')).toBe(4);
+    expect(first.store.streak()).toBe(0);
+    await solveSet(first.store, '2026-11-27', 'two');
+    expect(first.store.dailiesDoneAll('2026-11-27')).toBe(8);
+    expect(first.store.streak()).toBe(1);
+    // the next day the streak is still alive before any puzzle is solved, and grows with a full day
+    const second = await makeStore(storage, '2026-11-28');
+    expect(second.store.streak()).toBe(1);
+    await solveSet(second.store, '2026-11-28', 'two');
+    expect(second.store.streak()).toBe(1);
+    await solveSet(second.store, '2026-11-28', 'one');
+    expect(second.store.streak()).toBe(2);
+    await second.store.flush();
+    // a day with nothing solved ends it; the best is kept
+    const later = await makeStore(storage, '2026-11-30');
+    expect(later.store.streak()).toBe(0);
+    expect(later.store.bestStreak()).toBe(2);
+  });
+
+  it('redraws Auto-X after every change, without adding steps to undo', async () => {
+    const { store } = await makeStore();
+    await store.startSeeded('easy', 41, 'one');
+    const puzzle = store.game!.puzzle;
+    store.setSetting(SETTING_AUTO_X, true);
+    expect(store.game!.board).toEqual(withAutoMarks(puzzle, inkflowDefinition.newBoard(puzzle), true));
+    // ink the answer around the first number: it is finished, so its other cells are crossed out
+    const clue = puzzle.clues.findIndex((code) => code > 0);
+    const ring = (boardGeometry(puzzle.n).ring[clue] as number[]).filter((cell) => cell >= 0);
+    const cells = store.game!.board.cells.slice();
+    for (const cell of ring) if (puzzle.solution[cell] !== 0 && puzzle.fixed[cell] === 0) cells[cell] = INK_A;
+    store.commit({ cells });
+    const board = store.game!.board;
+    expect(board).toEqual(withAutoMarks(puzzle, { cells }, true));
+    for (const cell of ring) if (puzzle.solution[cell] === 0 && puzzle.clues[cell]! < 0 && puzzle.fixed[cell] === 0) expect(board.cells[cell]).toBe(AUTO_MARK);
+    // one undo takes back the ink, and the crosses that came with it
+    store.undo();
+    expect(store.game!.board).toEqual(withAutoMarks(puzzle, inkflowDefinition.newBoard(puzzle), true));
+    // switching it off clears every automatic cross
+    store.redo();
+    store.setSetting(SETTING_AUTO_X, false);
+    expect(store.game!.board.cells.includes(AUTO_MARK)).toBe(false);
+  });
+
+  it('remembers that the tutorial has been seen', async () => {
+    const storage = createMemoryStorage();
+    const first = await makeStore(storage);
+    expect(first.store.data.tutorialSeen).toBe(false);
+    first.store.markTutorialSeen();
+    await first.store.flush();
+    const again = await makeStore(storage);
+    expect(again.store.data.tutorialSeen).toBe(true);
+  });
+});
+
 describe('Inkflow extra data', () => {
   it('starts empty and survives garbage', () => {
     expect(parseInkExtra(undefined)).toEqual(defaultExtra());
@@ -162,6 +253,7 @@ describe('Inkflow extra data', () => {
     const extra = defaultExtra();
     const cells = new Array<number>(36).fill(0);
     extra.ribbons.one = {
+      v: PUZZLE_FORMAT,
       seed: 99,
       difficulty: 'hard',
       current: 2,
@@ -177,6 +269,10 @@ describe('Inkflow extra data', () => {
     const broken = JSON.parse(JSON.stringify(extra));
     broken.ribbons.one.boards['1'].solved = false;
     expect(parseInkExtra(broken).ribbons.one).toBeUndefined();
+    // a ribbon of the old puzzle format cannot be rebuilt from its seed any more
+    const old = JSON.parse(JSON.stringify(extra));
+    delete old.ribbons.one.v;
+    expect(parseInkExtra(old).ribbons.one).toBeUndefined();
   });
 
   it('keeps the gallery to its limit, newest first', () => {

@@ -1,5 +1,6 @@
 import { dateKey, formatDate } from '../../common/utils/daily';
 import { createDailyList } from '../../common/ui/dailyList';
+import { createStreakBanner } from '../../common/ui/streakBanner';
 import { capitalize, createElement } from '../../common/ui/dom';
 import { DIFFICULTIES, type Difficulty } from '../engine/types';
 import { ICONS } from './glyphs';
@@ -10,6 +11,7 @@ import type { Screen } from './screen';
 export function createDailyScreen(context: AppContext): Screen {
   const { store } = context;
   const dateLine = createElement('p', { class: 'daily-date' });
+  const streakBanner = createStreakBanner();
   const list = createDailyList(async (difficulty) => {
     if (store.loading) return;
     await store.openDaily(difficulty as Difficulty);
@@ -30,6 +32,7 @@ export function createDailyScreen(context: AppContext): Screen {
       { class: 'page' },
       createElement('h1', null, 'Daily puzzles'),
       dateLine,
+      streakBanner.element,
       list.element,
       createElement('p', { class: 'fine' }, 'Everyone gets the same four puzzles each day. Your time is kept while the puzzle is open, even if you close the browser, and each puzzle is saved on this device. A new set arrives at midnight.'),
     ),
@@ -40,6 +43,7 @@ export function createDailyScreen(context: AppContext): Screen {
     update() {
       const today = dateKey();
       dateLine.textContent = `${formatDate(today)} \u00b7 ${store.dailiesDone(today)} of ${DIFFICULTIES.length} solved`;
+      streakBanner.update(store.streak(), store.data.streak.best, store.dailiesDone(today), DIFFICULTIES.length);
       list.update(
         DIFFICULTIES.map((difficulty) => {
           const rec = store.dailyRecord(difficulty, today);

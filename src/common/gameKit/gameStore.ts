@@ -5,6 +5,7 @@
  */
 import { dailyKey, dailySeed, dateKey, DAILY_DIFFICULTIES } from '../utils/daily';
 import type { KeyValueStore } from '../utils/storage';
+import { emptyStreak, liveStreak, recordFullDay } from '../utils/streak';
 import {
   emptyStats,
   loadSaveData,
@@ -80,6 +81,8 @@ export class GameStore<TPuzzle extends PuzzleBase, TBoard> {
   /** Bumped when everything is deleted, so a puzzle still being made is thrown away. */
   private dataGeneration = 0;
   private dailyLoadsInProgress = new Map<string, Promise<void>>();
+  /** The game screen is showing, so a puzzle put in hand starts its stopwatch at once. */
+  private clockWanted = false;
 
   private constructor(
     private readonly dependencies: GameStoreDependencies<TPuzzle, TBoard>,
@@ -231,6 +234,7 @@ export class GameStore<TPuzzle extends PuzzleBase, TBoard> {
 
   setSetting(key: string, value: SettingValue): void {
     this.data.settings.extra[key] = value;
+    if (key === this.definition.autoMarks?.setting && this.game) this.refreshAutoMarks(this.game);
     this.save();
     this.notifyListeners();
   }
@@ -258,13 +262,19 @@ export class GameStore<TPuzzle extends PuzzleBase, TBoard> {
   }
 
   pauseClock(): void {
+    this.clockWanted = false;
+    this.stopClocks();
+    for (const listener of this.pauseListeners) listener();
+  }
+
+  private stopClocks(): void {
     this.levelSession?.clock.pause();
     this.dailySession?.clock.pause();
-    for (const listener of this.pauseListeners) listener();
   }
 
   /** Start the stopwatch of the game on screen (only while the game screen is the visible one). */
   resumeClock(): void {
+    this.clockWanted = true;
     const session = this.game;
     if (session && !session.solved) session.clock.start();
   }
@@ -351,9 +361,22 @@ export class GameStore<TPuzzle extends PuzzleBase, TBoard> {
   }
 
   private switchTo(slot: 'main' | 'daily'): void {
-    this.pauseClock();
+    this.stopClocks();
     this.activeSlot = slot;
     this.viewState = emptyViewState();
+    if (this.game) this.refreshAutoMarks(this.game);
+    if (this.clockWanted) this.resumeClock();
+  }
+
+  /** Is the game's Auto-X style switch on? */
+  autoMarksOn(): boolean {
+    const autoMarks = this.definition.autoMarks;
+    return !!autoMarks && this.setting(autoMarks.setting, false);
+  }
+
+  /** Redraw the automatic marks of a session (never a step of history). */
+  refreshAutoMarks(session: Session<TPuzzle, TBoard>): boolean {
+    return session.refreshAutoMarks(this.autoMarksOn());
   }
 
   /* ----------------------------------------------------------------- dailies */
@@ -374,6 +397,32 @@ export class GameStore<TPuzzle extends PuzzleBase, TBoard> {
   /** How many of the four daily puzzles of a day (in a variant) are solved. */
   dailiesDone(date: string = this.today(), variant: string = this.definition.variants[0]?.id ?? ''): number {
     return DAILY_DIFFICULTIES.filter((difficulty) => this.dailyRecord(difficulty, date, variant)?.status === 'done').length;
+  }
+
+  /** How many dailies a day holds in all: four per variant (a game with two inks has eight). */
+  dailyTotal(): number {
+    return DAILY_DIFFICULTIES.length * Math.max(1, this.definition.variants.length);
+  }
+
+  /** How many of the day's dailies are solved, counting every variant. */
+  dailiesDoneAll(date: string = this.today()): number {
+    return this.definition.variants.reduce((sum, variant) => sum + this.dailiesDone(date, variant.id), 0);
+  }
+
+  /** Days in a row (up to today or yesterday) with every daily solved. */
+  streak(): number {
+    return liveStreak(this.data.streak, this.today());
+  }
+
+  bestStreak(): number {
+    return this.data.streak.best;
+  }
+
+  /** Remember that the tutorial was opened, so it does not open by itself again. */
+  markTutorialSeen(): void {
+    if (this.data.tutorialSeen) return;
+    this.data.tutorialSeen = true;
+    this.save();
   }
 
   /** Is this the daily puzzle that is open on screen? */
@@ -498,6 +547,7 @@ export class GameStore<TPuzzle extends PuzzleBase, TBoard> {
   }
 
   private afterBoardChange(session: Session<TPuzzle, TBoard>): void {
+    this.refreshAutoMarks(session);
     // a hint that has been acted on is no longer needed
     if (this.data.settings.warnWrong && session.wrongCells().length > 0) session.usedHelp = true;
     if (session.checkSolved()) this.recordCompletion(session);
@@ -527,6 +577,7 @@ export class GameStore<TPuzzle extends PuzzleBase, TBoard> {
     const session = this.game;
     if (!session || session.solved) return;
     session.restart();
+    this.refreshAutoMarks(session);
     this.viewState.notice = null;
     this.viewState.actionCount++;
     this.save();
@@ -591,6 +642,7 @@ export class GameStore<TPuzzle extends PuzzleBase, TBoard> {
         record.noHints = noHints;
         record.save = null;
       }
+      if (this.dailiesDoneAll(session.date) === this.dailyTotal()) recordFullDay(this.data.streak, session.date, this.today());
     } else {
       const stat = this.statsFor(session.puzzle.variant, session.puzzle.difficulty);
       stat.completed++;
@@ -629,6 +681,8 @@ export class GameStore<TPuzzle extends PuzzleBase, TBoard> {
       stats: Object.fromEntries(this.definition.variants.map((variantInfo) => [variantInfo.id, emptyStats()])),
       main: null,
       dailies: {},
+      streak: emptyStreak(),
+      tutorialSeen: false,
       extra: this.dependencies.parseExtra ? this.dependencies.parseExtra(undefined) : {},
     };
     this.viewState = emptyViewState();

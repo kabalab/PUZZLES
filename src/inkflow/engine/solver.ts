@@ -17,7 +17,7 @@ const valueOf = (domain: number): number => (domain === INK_A_BIT ? 1 : domain =
 
 export function solve(
   start: State,
-  puzzle: Pick<InkPuzzle, 'n' | 'inks' | 'clues' | 'fixed'>,
+  puzzle: Pick<InkPuzzle, 'n' | 'inks' | 'clues' | 'cluesB' | 'fixed'>,
   limit = 2,
   rules: readonly Rule[] = BASIC_RULES,
   maxNodes = 200_000,
@@ -70,6 +70,6 @@ export function solve(
 }
 
 /** Solve a puzzle from scratch (for tests and the generator). */
-export function solvePuzzle(puzzle: Pick<InkPuzzle, 'n' | 'inks' | 'clues' | 'fixed'>, limit = 2): SolveResult {
+export function solvePuzzle(puzzle: Pick<InkPuzzle, 'n' | 'inks' | 'clues' | 'cluesB' | 'fixed'>, limit = 2): SolveResult {
   return solve(initialState(puzzle), puzzle, limit);
 }

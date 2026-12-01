@@ -3,7 +3,8 @@ import { siteTheme } from '../../common/ui/theme';
 import { createElement } from '../../common/ui/dom';
 import { hapticTap } from '../../common/ui/haptics';
 import { nextValue, withAssist } from '../gameDefinition';
-import { BLANK, DOT, FIXED_EMPTY, FREE, INK_A, INK_B, isInk, isLocked, type InkBoard, type InkPuzzle } from '../engine/types';
+import { clueRuns } from '../engine/geometry';
+import { AUTO_MARK, BLANK, DOT, FIXED_EMPTY, FREE, INK_A, INK_B, isInk, isLocked, isMark, type InkBoard, type InkPuzzle } from '../engine/types';
 import { DEFAULT_PALETTE, inkColors } from './palette';
 
 export const SETTING_PALETTE = 'palette';
@@ -14,10 +15,54 @@ interface CellElements {
   blob: HTMLElement;
   clueLabel: HTMLElement;
   dot: HTMLElement;
+  cross: HTMLElement;
+}
+
+const CROSS_SVG = '<svg viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
+
+/**
+ * The number printed on a cell, as markup. One ink: its runs ("3 1"). Two inks: each ink's runs
+ * in its colour; a colour with no ink around is left out, and a cell with none of either shows 0.
+ */
+export function clueMarkup(puzzle: Pick<InkPuzzle, 'inks' | 'clues' | 'cluesB'>, cell: number): string {
+  const first = puzzle.clues[cell] as number;
+  if (first < 0) return '';
+  const runs = (code: number, kind: string): string =>
+    clueRuns(code)
+      .map((length) => `<span class="run ${kind}">${length}</span>`)
+      .join('');
+  if (puzzle.inks === 1) return first === 0 ? '<span class="run">0</span>' : runs(first, '');
+  const second = puzzle.cluesB[cell] as number;
+  if (first === 0 && second === 0) return '<span class="run">0</span>';
+  return runs(first, 'run-a') + runs(second, 'run-b');
+}
+
+/** How many digits a clue shows (for sizing). */
+export function clueDigits(puzzle: Pick<InkPuzzle, 'inks' | 'clues' | 'cluesB'>, cell: number): number {
+  const first = puzzle.clues[cell] as number;
+  if (first < 0) return 0;
+  const second = puzzle.inks === 2 ? (puzzle.cluesB[cell] as number) : 0;
+  return Math.max(1, clueRuns(first).length + clueRuns(second).length);
+}
+
+/** Words for a screen reader: "3 1", or "first ink 2, second ink 1". */
+function clueSpeech(puzzle: InkPuzzle, cell: number): string {
+  const first = puzzle.clues[cell] as number;
+  const text = (code: number): string => (code <= 0 ? '0' : clueRuns(code).join(' '));
+  if (puzzle.inks === 1) return `number ${text(first)}`;
+  return `first ink ${text(first)}, second ink ${text(puzzle.cluesB[cell] as number)}`;
+}
+
+/** How the Ribbon joins boards into one strip. */
+export interface InkBoardOptions {
+  /** The cells of the row just under this board (the next board's second row), so ink flows across the seam. */
+  rowBelow?: () => number[] | null;
+  /** Show the numbers as empty circles (the next board, before this one is solved). */
+  hideClues?: () => boolean;
 }
 
 /** The board of an Inkflow puzzle: ink flows between neighbouring cells; a tap cycles a cell; a drag paints. */
-export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>): BoardView<InkPuzzle, InkBoard> {
+export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options: InkBoardOptions = {}): BoardView<InkPuzzle, InkBoard> {
   const boardElement = createElement('div', { class: 'board ink-board', role: 'grid', 'aria-label': 'Inkflow board' });
   const frame = createElement('div', { class: 'board-frame ink-frame' }, boardElement);
   let cellElements: CellElements[] = [];
@@ -27,7 +72,7 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>): BoardV
   let side = 0;
   let focusCell = 0;
 
-  const buildKey = (puzzle: InkPuzzle): string => `${puzzle.seed}|${puzzle.variant}|${puzzle.n}|${puzzle.fixed.join('')}|${puzzle.clues.join(',')}`;
+  const buildKey = (puzzle: InkPuzzle): string => `${puzzle.seed}|${puzzle.variant}|${puzzle.n}|${puzzle.fixed.join('')}|${puzzle.clues.join(',')}|${puzzle.cluesB.join(',')}`;
 
   function build(puzzle: InkPuzzle): void {
     size = puzzle.n;
@@ -39,9 +84,14 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>): BoardV
       const blob = createElement('span', { class: 'blob' });
       const clueLabel = createElement('span', { class: 'clue-num' });
       const dot = createElement('span', { class: 'dot' });
-      const element = createElement('div', { class: 'cell ink-cell', role: 'gridcell', 'data-i': cell, tabindex: cell === 0 ? '0' : '-1' }, blob, clueLabel, dot);
+      const cross = createElement('span', { class: 'auto-x' });
+      cross.innerHTML = CROSS_SVG;
+      const element = createElement('div', { class: 'cell ink-cell', role: 'gridcell', 'data-i': cell, tabindex: cell === 0 ? '0' : '-1' }, blob, clueLabel, dot, cross);
       boardElement.append(element);
-      cellElements.push({ element, blob, clueLabel, dot });
+      cellElements.push({ element, blob, clueLabel, dot, cross });
+      const digits = clueDigits(puzzle, cell);
+      clueLabel.innerHTML = clueMarkup(puzzle, cell);
+      clueLabel.className = `clue-num digits-${digits}`;
     }
     builtFor = buildKey(puzzle);
   }
@@ -61,7 +111,13 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>): BoardV
     const badCells = new Set<number>([...render.conflicts, ...render.wrong]);
     const flashing = new Set(render.revealedCells);
     boardElement.classList.toggle('solved', render.solved);
-    const valueAt = (atRow: number, atCol: number): number => (atRow < 0 || atCol < 0 || atRow >= size || atCol >= size ? 0 : (board.cells[atRow * size + atCol] as number));
+    boardElement.classList.toggle('clues-hidden', options.hideClues?.() ?? false);
+    const below = options.rowBelow?.() ?? null;
+    const valueAt = (atRow: number, atCol: number): number => {
+      if (atCol < 0 || atCol >= size || atRow < 0) return 0;
+      if (atRow >= size) return atRow === size && below ? (below[atCol] ?? 0) : 0;
+      return board.cells[atRow * size + atCol] as number;
+    };
     for (let cell = 0; cell < size * size; cell++) {
       const parts = cellElements[cell] as CellElements;
       const value = board.cells[cell] as number;
@@ -75,6 +131,7 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>): BoardV
       if (puzzle.fixed[cell] === FIXED_EMPTY) classes.push('wall');
       if (isInk(value)) classes.push(value === INK_B ? 'ink-b' : 'ink-a');
       if (value === DOT && !locked) classes.push('marked');
+      if (value === AUTO_MARK && !locked) classes.push('auto-marked');
       if (badCells.has(cell)) classes.push('conflict');
       if (hintOn && !focus.has(cell)) classes.push('dim');
       if (targets.has(cell)) classes.push('target');
@@ -97,8 +154,7 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>): BoardV
         const cornerRadius = (firstJoined: boolean, secondJoined: boolean): string => (firstJoined || secondJoined ? '0' : '38%');
         parts.blob.style.borderRadius = `${cornerRadius(up, left)} ${cornerRadius(up, right)} ${cornerRadius(down, right)} ${cornerRadius(down, left)}`;
       }
-      parts.clueLabel.textContent = clue >= 0 ? String(clue) : '';
-      const label = clue >= 0 ? `${clue}` : value === INK_A ? 'ink' : value === INK_B ? 'second ink' : value === DOT ? 'marked empty' : 'empty';
+      const label = clue >= 0 ? clueSpeech(puzzle, cell) : value === INK_A ? 'ink' : value === INK_B ? 'second ink' : isMark(value) ? 'marked empty' : 'empty';
       const text = `${cellName(cell)}, ${label}${locked && clue < 0 && puzzle.fixed[cell] !== FREE ? ', fixed' : ''}`;
       if (parts.element.getAttribute('aria-label') !== text) parts.element.setAttribute('aria-label', text);
       parts.element.setAttribute('tabindex', cell === focusCell ? '0' : '-1');
@@ -145,7 +201,7 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>): BoardV
     // sliding over other cells paints the first cell's result on empty ones, or clears when erasing
     if (stroke.erase) {
       if (currentValue !== BLANK && setCellValue(cell, BLANK)) hapticTap();
-    } else if (currentValue === BLANK && setCellValue(cell, stroke.value)) hapticTap();
+    } else if ((currentValue === BLANK || currentValue === AUTO_MARK) && setCellValue(cell, stroke.value)) hapticTap();
   }
 
   function endStroke(): void {

@@ -9,6 +9,7 @@ import { createRulesScreen } from './rulesScreen';
 import { createSettingsScreen } from './settingsScreen';
 import type { Screen, ScreenName } from './screen';
 import { createStatsScreen } from './statsScreen';
+import { createTutorialScreenForKings } from './tutorialScreen';
 
 /** What every screen is allowed to ask of the shell. */
 export interface AppContext {
@@ -34,6 +35,7 @@ const REST: Record<ScreenName, Position> = {
   custom: 'below',
   rules: 'below',
   daily: 'below',
+  tutorial: 'below',
 };
 
 export class App implements AppContext {
@@ -55,6 +57,7 @@ export class App implements AppContext {
       custom: createCustomScreen(this),
       rules: createRulesScreen(this),
       daily: createDailyScreen(this),
+      tutorial: createTutorialScreenForKings(this),
     };
     for (const screen of Object.values(this.screens)) {
       screen.element.classList.add('screen');
@@ -63,6 +66,8 @@ export class App implements AppContext {
     this.applyPositions();
     store.subscribe(() => this.update());
     for (const screen of Object.values(this.screens)) screen.update(); // first paint of every screen
+    // a first visit starts with the tutorial
+    if (!store.data.tutorialSeen) this.navigate('tutorial');
   }
 
   navigate(to: ScreenName): void {
@@ -74,6 +79,7 @@ export class App implements AppContext {
     // the screen sliding away stays visible for a moment, so both get a fresh render
     // the stopwatch of the puzzle on screen runs only while the game screen is the visible one
     if (leaving === 'game') this.store.pauseClock();
+    this.screens[leaving].onHide?.();
     this.screens[leaving].update();
     this.screens[to].update();
     if (to === 'game') this.store.resumeClock();

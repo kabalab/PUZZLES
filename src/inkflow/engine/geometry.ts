@@ -56,35 +56,75 @@ export function boardGeometry(size: number): Geometry {
 }
 
 /**
- * RUNS[mask]: how many separate groups the filled cells of a ring form. Bit k of the mask is
- * ring position k (N, NE, E, ...). Neighbouring ring positions touch along a side, so a group is
- * a run around the ring (the ring is a circle).
+ * A clue is the list of the lengths of the runs of ink around a cell. Bit k of a ring mask is
+ * ring position k (N, NE, E, ...). Neighbouring ring positions touch along a side, so a run goes
+ * round the ring like a circle, and all eight cells inked is one run of 8.
+ *
+ * A list is stored as one number, its lengths largest first written as digits: no ink is 0, a
+ * single run of two is 2, a run of three and a single is 31, four singles are 1111.
  */
-export const RUNS: Uint8Array = (() => {
-  const runCounts = new Uint8Array(256);
-  for (let mask = 0; mask < 256; mask++) {
-    if (mask === 255) {
-      runCounts[mask] = 1;
-      continue;
+export function runLengths(mask: number): number[] {
+  if (mask === 0) return [];
+  if (mask === 255) return [8];
+  // start right after an empty position, so no run is split by the start of the circle
+  let start = 0;
+  while ((mask >> start) & 1) start++;
+  const lengths: number[] = [];
+  let run = 0;
+  for (let step = 1; step <= 8; step++) {
+    const position = (start + step) % 8;
+    if ((mask >> position) & 1) run++;
+    else if (run > 0) {
+      lengths.push(run);
+      run = 0;
     }
-    let runs = 0;
-    for (let position = 0; position < 8; position++) {
-      const here = (mask >> position) & 1;
-      const before = (mask >> ((position + 7) % 8)) & 1;
-      if (here === 1 && before === 0) runs++;
-    }
-    runCounts[mask] = runs;
   }
-  return runCounts;
+  if (run > 0) lengths.push(run);
+  return lengths.sort((a, b) => b - a);
+}
+
+export const codeOf = (lengths: readonly number[]): number => lengths.reduce((code, length) => code * 10 + length, 0);
+
+/** The run lengths of a stored clue ("31" -> [3, 1]; 0 -> []). */
+export const clueRuns = (code: number): number[] => (code <= 0 ? [] : String(code).split('').map(Number));
+
+/** RUN_CODE[mask]: the clue a ring with these inked positions shows. */
+export const RUN_CODE: Uint16Array = (() => {
+  const codes = new Uint16Array(256);
+  for (let mask = 0; mask < 256; mask++) codes[mask] = codeOf(runLengths(mask));
+  return codes;
 })();
 
-/** How many groups of ink surround cell i, given which cells are inked. */
-export function groupsAround(geometry: Geometry, centre: number, filled: (cell: number) => boolean): number {
+/** Every ring mask that shows a clue, by clue. */
+export const MASKS_BY_CODE: ReadonlyMap<number, readonly number[]> = (() => {
+  const byCode = new Map<number, number[]>();
+  for (let mask = 0; mask < 256; mask++) {
+    const code = RUN_CODE[mask] as number;
+    let list = byCode.get(code);
+    if (!list) byCode.set(code, (list = []));
+    list.push(mask);
+  }
+  return byCode;
+})();
+
+/** Is this a clue some ring can show? */
+export const isClueCode = (code: number): boolean => MASKS_BY_CODE.has(code);
+
+/** The ring mask of the cells around `centre` for which `filled` is true. */
+export function ringMask(geometry: Geometry, centre: number, filled: (cell: number) => boolean): number {
   const ring = geometry.ring[centre] as number[];
   let mask = 0;
   for (let position = 0; position < 8; position++) {
     const cell = ring[position] as number;
     if (cell >= 0 && filled(cell)) mask |= 1 << position;
   }
-  return RUNS[mask] as number;
+  return mask;
 }
+
+/** The clue of cell `centre`, given which cells are inked. */
+export function runCodeAround(geometry: Geometry, centre: number, filled: (cell: number) => boolean): number {
+  return RUN_CODE[ringMask(geometry, centre, filled)] as number;
+}
+
+/** Ring positions next to each other along a side: a mask with every position moved one step round. */
+export const rotateRing = (mask: number): number => ((mask << 1) | (mask >> 7)) & 0xff;

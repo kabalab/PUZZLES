@@ -5,6 +5,7 @@ import { LIGHT, SIZES, type FieldsBoard, type FieldsPuzzle } from '../engine/typ
 import { fieldsDefinition } from '../gameDefinition';
 import { createFieldsBoardView, SETTING_FINISHED, SETTING_PALETTE } from './boardView';
 import { DEFAULT_PALETTE, PALETTES, paletteSwatch, setActivePalette } from './palette';
+import { fieldsTutorial } from './tutorial';
 
 const LOGO = `<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect x="5" y="5" width="38" height="38" rx="9" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2"/>
 <path d="M10 10h16v9h-7v10h-9z" fill="var(--fld-light)"/>
@@ -40,6 +41,7 @@ export const fieldsUi: GameUi<FieldsPuzzle, FieldsBoard> = {
     { title: 'Marking', body: 'Tap a cell to make it light, tap again for shadow, and again to clear it. Drag across cells to paint. A finished field fades its number.' },
     { title: 'Hints', body: 'A hint names the clearest next step and explains the rule behind it, or warns you about a wrong colour first. Using a hint or Reveal means the puzzle no longer counts as solved without help.' },
   ],
+  tutorial: fieldsTutorial,
   assist: { name: 'Surround finished fields', description: 'After you colour a cell, colour the cells around every field that already has its number of cells.' },
   hintDescription: 'Show the Hint button. A hint names the next sure step and the rule behind it.',
   revealDescription: 'Show the Reveal button, which fixes a wrong cell or fills in one correct cell.',

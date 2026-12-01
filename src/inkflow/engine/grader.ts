@@ -2,7 +2,7 @@
  * Grading by what a puzzle demands. The solver below works the way a person does and counts
  * how far it had to go:
  *
- *   stage 0  the single-step rules: 2 x 2 blocks, one number at a time, touching inks, joining the shape
+ *   stage 0  the single-step rules: 2 x 2 blocks, one number at a time, joining the shape
  *   stage 1  two numbers read together
  *   stage 2  "what if": a cell is tried and the single-step rules show it cannot be so
  *   stage 3  "what if" inside "what if": the trial itself needs a trial
@@ -30,7 +30,7 @@ export interface Grade {
   score: number;
 }
 
-type PuzzleShape = Pick<InkPuzzle, 'n' | 'inks' | 'clues' | 'fixed'>;
+type PuzzleShape = Pick<InkPuzzle, 'n' | 'inks' | 'clues' | 'cluesB' | 'fixed'>;
 
 /** Try each open cell one way and then the other with the single-step rules; apply what fails. */
 function probeSweep(state: State, check: (trial: State) => boolean): number {

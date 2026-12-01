@@ -8,7 +8,7 @@ there is no puzzle database, no server, no account and no tracking.
 | **Kings** | One king in every row, column and colour region; kings never touch, not even diagonally | Custom sizes 5 to 15 |
 | **Fields** | Colour every cell light or shadow so each field (a group of same-coloured cells) has exactly one number, equal to its size | Hints that explain the rule; four colour palettes; four sizes from 5x5 to 9x9 |
 | **Loopy River** | Draw one closed loop that passes through every open cell, around walls and blocked cells | Hints that explain the rule; four river palettes; sizes from 5x5 to 10x10 |
-| **Inkflow** | Ink some cells so the ink forms one flowing shape and every number counts the groups of ink around it | One ink or two; **Ribbon** is an endless chain of linked boards; a gallery of your drawings |
+| **Inkflow** | Ink some cells so the ink forms one flowing shape, with no 2x2 block, and every number lists the runs of ink around it (Tapa rules: "3 1" is a run of three and a single cell) | One ink or two (with two, each number shows its runs per colour); optional Auto-X; **Ribbon** is an endless, seamless strip of boards with the next one previewed; a gallery of your drawings |
 
 Every game has the same things:
 
@@ -18,9 +18,13 @@ Every game has the same things:
   Everyone gets the same puzzles on the same day, with no server: the day is the seed. Each daily
   keeps its own board **and its own stopwatch**, saved as you play, so you can close the browser and
   come back.
-* **A hint system** that explains a real deduction (never a guess), plus a **Reveal** button. Both
-  can be switched off. "Warn wrong moves" checks your moves against the one solution and counts as
-  help.
+* **A daily streak** per game: a day counts when all four of that day's dailies are solved. The
+  streak shows on the game's Home and Daily screens and on the hub, with the best streak kept too.
+* **A hands-on tutorial** that opens on the first visit and stays on Home: small boards that teach
+  one rule each, checked as you play, with Back, Next and Skip.
+* **A hint system** that explains a real deduction (never a guess) and why it works, and says first
+  what is wrong when something is; plus a **Reveal** button. Both can be switched off. "Warn wrong
+  moves" checks your moves against the one solution and counts as help.
 * **Undo and redo**, **statistics** per difficulty (completed, completed without help, best time),
   dark and light themes, and a **Settings** screen laid out the same way in every game
   (Appearance, the game's own look, Hints, Playing, Help, Data).
@@ -44,8 +48,10 @@ site/index.html ── src/main.ts ── hash router (#/kings, #/inkflow …) �
 * `src/common/gameKit/` is a ready-made game shell. A game supplies a **pure** description
   (`GameDefinition`: generate a puzzle from a seed, check a board, hint, reveal) and a board view;
   the kit supplies the session (undo, redo, stopwatch), saving, statistics, daily puzzles, the
-  worker pool that generates puzzles off the main thread, and the Home, Daily, Game, Statistics,
-  Rules and Settings screens.
+  worker pool that generates puzzles off the main thread, daily streaks, and the Home, Daily, Game,
+  Statistics, Rules, Tutorial and Settings screens. A game's tutorial is a list of steps, each a
+  small puzzle and a goal (`src/common/gameKit/ui/tutorialScreen.ts`, on the shared
+  `src/common/tutorial/`, which Kings uses too).
 * Kings predates the kit and keeps its own app; its saved data keeps its original key
   (`kings.save.v1`) so nobody loses progress.
 
@@ -62,7 +68,8 @@ thread), `gameDefinition.ts` or Kings' `state/`, `index.ts` (the `mount` entry t
 | `public/` | Icons and king glyphs, copied into the build as they are |
 | `src/common/hub/` | The hub, the hash router and the game registry |
 | `src/common/gameKit/` | The shared game shell (session, store, worker pool, screens) |
-| `src/common/ui/`, `src/common/utils/` | Components, theme, storage, random numbers, daily seeds |
+| `src/common/ui/`, `src/common/utils/` | Components, theme, storage, random numbers, daily seeds, streaks |
+| `src/common/tutorial/` | The step-by-step tutorial screen every game uses |
 | `src/kings/` | Kings: engine, state, UI, generator worker |
 | `src/inkflow/` | Inkflow: engine, UI (including the ribbon and the gallery), save data |
 | `src/fields/` | Fields: engine, UI |

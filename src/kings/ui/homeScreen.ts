@@ -47,12 +47,14 @@ export function createHomeScreen(context: AppContext): Screen {
   statCard.style.setProperty('--cols', '2');
 
   const dailyChip = createElement('span', { class: 'chip chip-accent', 'data-stat': 'daily-done' }, '0/4');
+  const streakCount = createElement('span', { 'data-stat': 'streak' }, '0');
+  const streakChip = createElement('span', { class: 'chip chip-streak', title: 'Daily streak: days in a row with every daily solved' }, createElement('span', { html: ICONS.flame }), streakCount);
   const dailyButton = createElement(
     'button',
     { type: 'button', class: 'entry entry-feature', 'aria-label': 'Daily puzzles' },
     createElement('span', { class: 'ico', html: ICONS.calendar }),
     createElement('span', { class: 'name' }, 'Daily puzzles'),
-    dailyChip,
+    createElement('span', { class: 'chips' }, streakChip, dailyChip),
     createElement('span', { class: 'chev', html: ICONS.chevron }),
   );
   dailyButton.addEventListener('click', () => context.navigate('daily'));
@@ -76,6 +78,14 @@ export function createHomeScreen(context: AppContext): Screen {
     createElement('span', { class: 'chev', html: ICONS.chevron }),
   );
   rulesButton.addEventListener('click', () => context.navigate('rules'));
+
+  const tutorialButton = createElement(
+    'button',
+    { type: 'button', class: 'entry', 'aria-label': 'Tutorial', onClick: () => context.navigate('tutorial') },
+    createElement('span', { class: 'ico', html: ICONS.tutorial }),
+    createElement('span', { class: 'name' }, 'Tutorial'),
+    createElement('span', { class: 'chev', html: ICONS.chevron }),
+  );
 
   playButton.addEventListener('click', async () => {
     if (store.loading) return;
@@ -127,7 +137,7 @@ export function createHomeScreen(context: AppContext): Screen {
       createElement('div', { class: 'play-block' }, createElement('div', { class: 'level-line' }, levelText, progressChip), playButton),
       difficulty.element,
       statCard,
-      createElement('div', { class: 'home-links' }, dailyButton, customButton, rulesButton),
+      createElement('div', { class: 'home-links' }, dailyButton, customButton, tutorialButton, rulesButton),
     ),
   );
 
@@ -138,6 +148,10 @@ export function createHomeScreen(context: AppContext): Screen {
       progressChip.hidden = !store.hasGameInProgress('standard');
       customChip.hidden = !store.hasGameInProgress('custom');
       dailyChip.textContent = `${store.dailiesDone()}/${DIFFICULTIES.length}`;
+      const streak = store.streak();
+      streakCount.textContent = String(streak);
+      streakChip.classList.toggle('lit', streak > 0);
+      streakChip.setAttribute('aria-label', `${streak}-day daily streak`);
       difficulty.setValue(store.difficulty);
       completed.textContent = String(store.currentStats.completed);
       noHints.textContent = String(store.currentStats.noHints);

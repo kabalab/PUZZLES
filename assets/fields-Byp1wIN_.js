@@ -1,9 +1,9 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, m as mountGame } from "./mountGame-C75JU8VP.js";
-import { m as mixSeed, r as registerThemeExtension, k as siteTheme, c as createElement, j as applyTheme } from "./index-B_6vTv4Q.js";
-import { S as SeededRandom, i as isPlainObject, a as isIntegerInRange, h as hapticTap, d as createPickerRow, g as createToggleRow } from "./settingsLayout-CMLPZhXt.js";
+import { i as isDifficulty, m as mountGame } from "./mountGame-VVj2mta_.js";
+import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-B733mcnk.js";
+import { S as SeededRandom, h as hapticTap, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-c0F8DFji.js";
 const BLANK = 0;
 const LIGHT = 1;
 const SHADOW = 2;
@@ -88,11 +88,11 @@ function knownGroups(state, colour) {
   const size = state.domains.length;
   const groupOf = new Int16Array(size).fill(-1);
   const groups = [];
-  for (let start = 0; start < size; start++) {
-    if (state.domains[start] !== colour || groupOf[start] >= 0) continue;
+  for (let start2 = 0; start2 < size; start2++) {
+    if (state.domains[start2] !== colour || groupOf[start2] >= 0) continue;
     const group = { cells: [], clues: [] };
-    const stack = [start];
-    groupOf[start] = groups.length;
+    const stack = [start2];
+    groupOf[start2] = groups.length;
     while (stack.length > 0) {
       const cell = stack.pop();
       group.cells.push(cell);
@@ -342,12 +342,12 @@ function fieldsOf(size, cells, clues) {
   const geometry = boardGeometry(size);
   const seen = new Uint8Array(geometry.cellCount);
   const fields = [];
-  for (let start = 0; start < geometry.cellCount; start++) {
-    const colour = cells[start];
-    if (seen[start] || colour !== LIGHT && colour !== SHADOW) continue;
+  for (let start2 = 0; start2 < geometry.cellCount; start2++) {
+    const colour = cells[start2];
+    if (seen[start2] || colour !== LIGHT && colour !== SHADOW) continue;
     const field = { colour, cells: [], clues: [], closed: true };
-    const stack = [start];
-    seen[start] = 1;
+    const stack = [start2];
+    seen[start2] = 1;
     while (stack.length > 0) {
       const cell = stack.pop();
       field.cells.push(cell);
@@ -472,11 +472,11 @@ function finish(result, state, puzzle) {
   result.score = result.stage * 1e3 + result.probes * 40 + result.deepProbes * 160;
   return result;
 }
-function solve(start, puzzle, limit = 2, rules = STAGE_1_RULES, maxNodes = 6e4) {
+function solve(start2, puzzle, limit = 2, rules = STAGE_1_RULES, maxNodes = 6e4) {
   const solutions = [];
   let nodes = 0;
   let gaveUp = false;
-  const geometry = start.geometry;
+  const geometry = start2.geometry;
   const search = (state) => {
     if (solutions.length >= limit) return;
     if (nodes > maxNodes) {
@@ -508,7 +508,7 @@ function solve(start, puzzle, limit = 2, rules = STAGE_1_RULES, maxNodes = 6e4) 
       if (solutions.length >= limit || gaveUp) return;
     }
   };
-  search(start.clone());
+  search(start2.clone());
   return { solutions, nodes, gaveUp };
 }
 const GENERATOR_VERSION = 1;
@@ -635,28 +635,31 @@ function explain(puzzle, deduction) {
   const colour = deduction.colour;
   const change = deduction.change;
   const clueAt = (cell) => cell !== void 0 && cell >= 0 ? `${puzzle.clues[cell]} at ${cellName(cell, size)}` : "number";
+  const other = colourName(otherColour(colour));
   switch (change.rule) {
-    case "done":
-      return `The ${clueAt(change.firstDetail)} already has all its cells, so the field is finished. Every cell around it must be ${colourName(colour)}, including ${where}.`;
+    case "done": {
+      const size2 = change.firstDetail !== void 0 && change.firstDetail >= 0 ? puzzle.clues[change.firstDetail] : 0;
+      return `A field is exactly as big as its number. The ${clueAt(change.firstDetail)} already has all ${cellsWord(size2)}, so its field is finished and cannot grow: every cell touching it, including ${where}, must be the other colour, ${colourName(colour)}.`;
+    }
     case "merge": {
       if (change.secondDetail !== void 0 && change.secondDetail >= 0) {
-        return `${where} touches the field of the ${clueAt(change.firstDetail)} and the field of the ${clueAt(change.secondDetail)}. If it were ${colourName(otherColour(colour))} it would join them into one field with two numbers, so it must be ${colourName(colour)}.`;
+        return `Every field has exactly one number, so two numbered fields of the same colour may never touch. ${where} touches the field of the ${clueAt(change.firstDetail)} and the field of the ${clueAt(change.secondDetail)}; if it were ${other} it would join them into one field with two numbers. So it must be ${colourName(colour)}.`;
       }
-      return `If ${where} were ${colourName(otherColour(colour))} it would join the field of the ${clueAt(change.firstDetail)} to cells that would make it bigger than its number, so it must be ${colourName(colour)}.`;
+      return `A field may not grow past its number. If ${where} were ${other}, it would join the field of the ${clueAt(change.firstDetail)} to other ${other} cells and make it bigger than its number. So it must be ${colourName(colour)}.`;
     }
     case "extend":
       if (change.firstDetail !== void 0 && change.firstDetail >= 0) {
-        return `The field of the ${clueAt(change.firstDetail)} still needs ${cellsWord(change.secondDetail ?? 1)} and ${where} is the only open cell next to it, so it must be ${colourName(colour)}.`;
+        return `A field has to grow until it is the size of its number. The field of the ${clueAt(change.firstDetail)} still needs ${cellsWord(change.secondDetail ?? 1)}, and ${where} is the only open cell next to it, so the field must grow there: it is ${colourName(colour)}.`;
       }
-      return `This group of ${colourName(colour)} cells has no number yet, and ${where} is its only way out to one, so it must be ${colourName(colour)}.`;
+      return `Every field needs a number. This group of ${colourName(colour)} cells has none yet, and ${where} is its only way out towards one, so it must be ${colourName(colour)} too.`;
     case "reach":
-      return `No ${colourName(otherColour(colour))} number can grow far enough to reach ${where}, so it cannot be ${colourName(otherColour(colour))}. It must be ${colourName(colour)}.`;
+      return `Every cell belongs to some numbered field. No ${other} number is big enough to stretch all the way to ${where}, so it cannot be ${other}: it must be ${colourName(colour)}.`;
     case "count": {
       const total = change.secondDetail ?? 0;
-      return change.firstDetail === colour ? `All the ${colourName(colour)} numbers add up to ${total}, and only ${total} cells can still be ${colourName(colour)}. Every one of them must be, including ${where}.` : `All the ${colourName(otherColour(colour))} numbers add up to ${total}, and ${total} cells are already ${colourName(otherColour(colour))}. Every other cell must be ${colourName(colour)}, including ${where}.`;
+      return change.firstDetail === colour ? `The ${colourName(colour)} numbers add up to the number of ${colourName(colour)} cells. Here they add up to ${total}, and only ${total} cells can still be ${colourName(colour)}, so every one of them must be, including ${where}.` : `The ${other} numbers add up to the number of ${other} cells. Here they add up to ${total}, and ${total} cells are already ${other}, so every other cell must be ${colourName(colour)}, including ${where}.`;
     }
     case "cut":
-      return `The field of the ${clueAt(change.firstDetail)} still needs ${cellsWord(change.secondDetail ?? 1)} and can only get enough by going through ${where}, so it must be ${colourName(colour)}.`;
+      return `A field has to reach the size of its number. The field of the ${clueAt(change.firstDetail)} still needs ${cellsWord(change.secondDetail ?? 1)}, and every way to find that many cells passes through ${where}, so it must be ${colourName(colour)}.`;
     default:
       return `${where} must be ${colourName(colour)}.`;
   }
@@ -689,7 +692,7 @@ function probeHint(puzzle, board, state) {
       const failure = trial.failure;
       const correct = otherColour(option);
       return {
-        text: `Try ${cellName(cell, puzzle.n)} as ${colourName(option)} and follow what that forces: ${failReason(failure.rule)}. So it cannot be ${colourName(option)}; it must be ${colourName(correct)}.`,
+        text: `No single rule settles a cell now, so try one. Suppose ${cellName(cell, puzzle.n)} were ${colourName(option)} and follow what that forces: ${failReason(failure.rule)}. So it cannot be ${colourName(option)}; it must be ${colourName(correct)}.`,
         tone: "info",
         targets: [cell],
         related: failure.cells.filter((failedCell) => failedCell !== cell && failedCell >= 0).slice(0, 5),
@@ -699,11 +702,29 @@ function probeHint(puzzle, board, state) {
   }
   return null;
 }
+function conflictText(puzzle, board) {
+  for (const field of fieldsOf(puzzle.n, board.cells, puzzle.clues)) {
+    const colour = colourName(field.colour);
+    if (field.clues.length > 1) {
+      const numbers = field.clues.map((cell) => `${puzzle.clues[cell]} at ${cellName(cell, puzzle.n)}`);
+      return `Every field has exactly one number, but this ${colour} field holds ${field.clues.length}: the ${numbers.join(" and the ")}. Some cell joining them must be the other colour.`;
+    }
+    if (field.clues.length === 1) {
+      const clueCell = field.clues[0];
+      const need = puzzle.clues[clueCell];
+      if (field.cells.length > need) return `A field is exactly as big as its number. The field of the ${need} at ${cellName(clueCell, puzzle.n)} already has ${cellsWord(field.cells.length)}, ${field.cells.length - need} too many.`;
+      if (field.closed && field.cells.length < need) return `A field is exactly as big as its number. The field of the ${need} at ${cellName(clueCell, puzzle.n)} is shut in with only ${cellsWord(field.cells.length)}, so it can never reach ${need}.`;
+    } else if (field.closed) {
+      return `Every field needs a number. These ${colour} cells are shut in by the other colour and have none, so one of them is wrong.`;
+    }
+  }
+  return "A field on the board already breaks a rule. The highlighted cells are where; undo or clear a colour there.";
+}
 function fieldsHint(puzzle, board) {
   const conflicts = findConflicts(puzzle, board);
   if (conflicts.length > 0) {
     return {
-      text: "A field on the board already breaks a rule: too many cells, two numbers, or no room left to grow. The highlighted cells are where; undo or clear a colour there.",
+      text: conflictText(puzzle, board),
       tone: "warn",
       targets: conflicts,
       related: []
@@ -713,7 +734,7 @@ function fieldsHint(puzzle, board) {
   if (wrong.length > 0) {
     const cell = wrong[0];
     return {
-      text: `The colour at ${cellName(cell, puzzle.n)} is wrong: in the solution that cell is ${colourName(puzzle.solution[cell])}.`,
+      text: `The colour at ${cellName(cell, puzzle.n)} is wrong: in the solution that cell is ${colourName(puzzle.solution[cell])}. Fix it before going on, or the next steps will go astray.`,
       tone: "warn",
       targets: [cell],
       related: []
@@ -1079,6 +1100,61 @@ function setCell(board, cell, value) {
   cells[cell] = value;
   return { cells };
 }
+function sketch(rows) {
+  const n = rows.length;
+  const text = [...rows.join("")];
+  const solution = text.map((char) => char.toLowerCase() === "l" ? LIGHT : SHADOW);
+  const numbered = text.map((char) => char === "L" || char === "S");
+  const clues = text.map(() => -1);
+  for (const field of fieldsOf(n, solution, clues)) for (const cell of field.cells) if (numbered[cell]) clues[cell] = field.cells.length;
+  return {
+    v: 1,
+    seed: 0,
+    difficulty: "easy",
+    variant: "",
+    n,
+    clues,
+    given: solution.map((colour, i) => numbered[i] ? colour : 0),
+    solution,
+    score: 0
+  };
+}
+function start(puzzle, rows) {
+  const text = [...rows.join("")];
+  const board = fieldsDefinition.newBoard(puzzle);
+  return { cells: board.cells.map((value, i) => puzzle.given[i] ? value : text[i] === "l" ? LIGHT : text[i] === "s" ? SHADOW : BLANK) };
+}
+function fieldsTutorial() {
+  const first = sketch(["Lls", "lss", "ssS"]);
+  const second = sketch(["Lls", "ssS", "llL"]);
+  return [
+    {
+      title: "Light and shadow",
+      text: "Every cell ends up light or shadow. Cells of the same colour that touch along a side make one field. Tap a cell once for light, twice for shadow and a third time to clear it. You can also drag to paint.",
+      task: "Make the top middle cell light (one tap) and the centre cell shadow (two taps).",
+      doneText: "Now there are two fields: a light one of 3 cells and a shadow one of 6.",
+      stage: { puzzle: first, board: start(first, ["..s", "l.s", "ss."]), highlight: [1, 4] }
+    },
+    {
+      title: "One number per field",
+      text: "Every field holds exactly one number, and the number is how many cells the field has. Numbered cells start coloured.",
+      task: "Colour the other cells so that every field has as many cells as its number.",
+      doneText: "Every field has one number and the right size.",
+      stage: { puzzle: second }
+    },
+    {
+      title: "Keeping fields apart",
+      text: "Two fields of the same colour never touch along a side: if they did, they would be one field. A field with two numbers, or with too many cells, turns red.",
+      task: "The light 2 and the light 3 have run into each other. Change one cell to split them.",
+      doneText: "Split apart, with shadow between them.",
+      stage: { puzzle: second, board: start(second, ["lls", "sls", "lll"]) }
+    },
+    {
+      title: "Ready",
+      text: "Bigger boards work the same way. Start from the numbers: a 1 is a field on its own, so every cell beside it takes the other colour. If you get stuck, Hint explains the next step and the reason for it."
+    }
+  ];
+}
 const LOGO = `<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect x="5" y="5" width="38" height="38" rx="9" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2"/>
 <path d="M10 10h16v9h-7v10h-9z" fill="var(--fld-light)"/>
 <path d="M26 10h12v14h-12z" fill="var(--fld-shadow)"/>
@@ -1110,6 +1186,7 @@ const fieldsUi = {
     { title: "Marking", body: "Tap a cell to make it light, tap again for shadow, and again to clear it. Drag across cells to paint. A finished field fades its number." },
     { title: "Hints", body: "A hint names the clearest next step and explains the rule behind it, or warns you about a wrong colour first. Using a hint or Reveal means the puzzle no longer counts as solved without help." }
   ],
+  tutorial: fieldsTutorial,
   assist: { name: "Surround finished fields", description: "After you colour a cell, colour the cells around every field that already has its number of cells." },
   hintDescription: "Show the Hint button. A hint names the next sure step and the rule behind it.",
   revealDescription: "Show the Reveal button, which fixes a wrong cell or fills in one correct cell.",

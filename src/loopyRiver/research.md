@@ -84,11 +84,12 @@ Measured on the development machine: Easy takes a couple of milliseconds, Medium
 
 A hint is always a real deduction made by the same rules the grader uses, so it is never a guess and it names exactly one edge.
 
-1. If a cell has three lines, a closed loop leaves cells out, or a cell can no longer get two lines, warn and highlight the cells.
+1. If a cell has three lines, a closed loop leaves cells out, or a cell can no longer get two lines, warn, say what is wrong and which rule it breaks ("Every cell has exactly two pipes, one in and one out, but the cell at row 2, column 3 has three. Remove one of them."), and highlight the cells.
 2. If a line or cross disagrees with the solution, warn about that edge.
-3. Otherwise report the simplest rule that settles an edge the player has not marked: `full`, then `forced`, then `loop`, with a plain-language sentence ("The cell at row 1, column 2 has only two ways out: the other sides are walls, blocked cells, the edge of the board or crosses..."). The target edge pulses, the cells that explain it are ringed, and everything else dims.
-4. If no rule applies, "what if": try an edge one way, follow the rules, and explain where it breaks ("some cells would be cut off from the rest of the board"), first with the plain tests, then with the deeper cut-cell test.
-5. Failing that, name an edge and say it needs a longer chain.
+3. Otherwise find a **pipe** to draw rather than a cross: the crosses that follow from the board (a full cell, a loop that would close too soon) are worked out quietly, without being placed, until some cell is left with exactly the sides it needs. The hint names that pipe and says why each other side of the cell is closed ("above it is the edge of the board, to its left is a wall, the side below it is crossed out..."). The pipe it names is drawn faintly on the board (a ghost pipe) along with the pulse, the cells that explain it are ringed, and everything else dims.
+4. If no pipe follows that way, "what if": leave an edge out, follow the rules, and explain where it breaks ("some cells would be cut off from the rest of the board").
+5. Only then a cross that a rule gives directly (`full`, `forced`, `loop`), then "what if" either way.
+6. Failing that, name an edge and say it needs a longer chain.
 
 **Reveal** fixes the first wrong edge (a wrong line becomes a cross, a wrong cross becomes a line), otherwise sets the edge the hint names. Using a hint or reveal means the puzzle is recorded as solved with help.
 

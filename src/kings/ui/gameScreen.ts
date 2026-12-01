@@ -1,10 +1,10 @@
 import { conflictingKings } from '../engine/board';
 import type { Difficulty } from '../engine/types';
 import { conflictsOf } from '../state/gameState';
-import { ICONS, pieceMarkup } from './glyphs';
+import { ICONS } from './glyphs';
 import type { AppContext } from './kingsApp';
 import { BoardView } from './boardView';
-import { createSegmentedControl } from '../../common/ui/components';
+import { createSegmentedControl, guardTapThrough } from '../../common/ui/components';
 import { formatDate } from '../../common/utils/daily';
 import { formatDuration } from '../../common/utils/stopwatch';
 import { capitalize, createElement } from '../../common/ui/dom';
@@ -12,6 +12,7 @@ import { confirmDifficultyChange, DIFFICULTY_OPTIONS } from './homeScreen';
 import type { Screen } from './screen';
 
 const TOAST_MS = 4500;
+const COMPLETION_DELAY_MS = 1000;
 
 function actionButton(kind: string, label: string, icon: string, onClick: () => void): HTMLButtonElement {
   return createElement(
@@ -266,56 +267,67 @@ export function createGameScreen(context: AppContext): Screen {
   }
 
   let completionEl: HTMLElement | null = null;
+  let completionTimer: ReturnType<typeof setTimeout> | undefined;
   function renderCompletion(): void {
     const done = store.view.completion;
-    if (done && !completionEl) {
-      const custom = done.mode === 'custom';
-      const daily = done.mode === 'daily';
-      const nextLabel = daily ? 'Daily puzzles' : custom ? 'New puzzle' : 'Next level';
-      const next = createElement('button', { type: 'button', class: 'btn-primary', 'aria-label': nextLabel }, nextLabel);
-      next.addEventListener('click', async () => {
-        if (daily) {
-          context.navigate('daily');
-          return;
-        }
-        if (store.loading) return;
-        const spinner = setTimeout(() => next.classList.add('busy'), 160);
-        try {
-          if (custom) await store.startCustom();
-          else await store.startLevel();
-        } finally {
-          clearTimeout(spinner);
-          next.classList.remove('busy');
-        }
-      });
-      const title = daily ? 'Daily complete' : custom ? 'Puzzle complete' : `Level ${done.level} complete`;
-      const subText = daily
-        ? `${formatDuration(done.elapsedMs)}${done.noHints ? ' \u00b7 no hints used' : ' \u00b7 solved with a little help'}`
-        : done.noHints
-          ? 'No hints used'
-          : 'Solved with a little help';
-      completionEl = createElement(
+    if (done && !completionEl && completionTimer === undefined) {
+      // the finished board is shown on its own for a moment before the card comes up
+      completionTimer = setTimeout(() => {
+        completionTimer = undefined;
+        if (store.view.completion === done) showCompletion(done);
+      }, COMPLETION_DELAY_MS);
+    } else if (!done) {
+      clearTimeout(completionTimer);
+      completionTimer = undefined;
+      if (completionEl) {
+        completionEl.remove();
+        completionEl = null;
+      }
+    }
+  }
+
+  function showCompletion(done: NonNullable<typeof store.view.completion>): void {
+    const custom = done.mode === 'custom';
+    const daily = done.mode === 'daily';
+    const nextLabel = daily ? 'Daily puzzles' : custom ? 'New puzzle' : 'Next level';
+    const next = createElement('button', { type: 'button', class: 'btn-primary', 'aria-label': nextLabel }, nextLabel);
+    next.addEventListener('click', async () => {
+      if (daily) {
+        context.navigate('daily');
+        return;
+      }
+      if (store.loading) return;
+      const spinner = setTimeout(() => next.classList.add('busy'), 160);
+      try {
+        if (custom) await store.startCustom();
+        else await store.startLevel();
+      } finally {
+        clearTimeout(spinner);
+        next.classList.remove('busy');
+      }
+    });
+    const title = daily ? 'Daily complete' : custom ? 'Puzzle complete' : `Level ${done.level} complete`;
+    const subText = `${formatDuration(done.elapsedMs)}${done.noHints ? ' \u00b7 no hints used' : ' \u00b7 solved with a little help'}`;
+    const streak = store.streak();
+    completionEl = createElement(
+      'div',
+      { class: 'modal docked', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      createElement(
         'div',
-        { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+        { class: 'card' },
+        createElement('h2', null, title),
+        createElement('p', { class: done.noHints ? 'sub good' : 'sub' }, subText),
+        daily && streak > 0 ? createElement('p', { class: 'streak-line' }, createElement('span', { html: ICONS.flame }), `${streak}-day streak`) : null,
         createElement(
           'div',
-          { class: 'card' },
-          createElement('div', { class: 'badge', html: pieceMarkup(store.data.settings.glyph) }),
-          createElement('h2', null, title),
-          createElement('p', { class: done.noHints ? 'sub good' : 'sub' }, subText),
-          createElement(
-            'div',
-            { class: 'stack' },
-            next,
-            createElement('button', { type: 'button', class: 'btn-quiet', onClick: () => context.navigate('home') }, 'Home'),
-          ),
+          { class: 'stack' },
+          next,
+          createElement('button', { type: 'button', class: 'btn-quiet', onClick: () => context.navigate('home') }, 'Home'),
         ),
-      );
-      element.append(completionEl);
-    } else if (!done && completionEl) {
-      completionEl.remove();
-      completionEl = null;
-    }
+      ),
+    );
+    guardTapThrough(completionEl);
+    element.append(completionEl);
   }
 
   /** The line under the title. A daily also shows its day and a running clock. */
@@ -323,7 +335,7 @@ export function createGameScreen(context: AppContext): Screen {
     const game = store.game;
     if (!game) return;
     const size = `${capitalize(game.puzzle.difficulty)} \u00b7 ${game.puzzle.n}\u00d7${game.puzzle.n}`;
-    subEl.textContent = game.mode === 'daily' && game.date ? `${formatDate(game.date)} \u00b7 ${size} \u00b7 ${formatDuration(store.elapsedMs())}` : size;
+    subEl.textContent = game.mode === 'daily' && game.date ? `${formatDate(game.date)} \u00b7 ${size} \u00b7 ${formatDuration(store.elapsedMs())}` : `${size} \u00b7 ${formatDuration(store.elapsedMs())}`;
   }
 
   // the clock on a daily ticks once a second and is saved every ten seconds while it runs

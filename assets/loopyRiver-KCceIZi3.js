@@ -1,9 +1,9 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, m as mountGame } from "./mountGame-C75JU8VP.js";
-import { m as mixSeed, r as registerThemeExtension, k as siteTheme, c as createElement, j as applyTheme } from "./index-B_6vTv4Q.js";
-import { S as SeededRandom, i as isPlainObject, a as isIntegerInRange, h as hapticTap, d as createPickerRow, g as createToggleRow } from "./settingsLayout-CMLPZhXt.js";
+import { i as isDifficulty, m as mountGame } from "./mountGame-VVj2mta_.js";
+import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-B733mcnk.js";
+import { S as SeededRandom, h as hapticTap, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-c0F8DFji.js";
 const geometryCache = /* @__PURE__ */ new Map();
 function boardGeometry(size) {
   const cached = geometryCache.get(size);
@@ -524,7 +524,8 @@ function findWrongMarks(puzzle, board) {
   }
   return wrongMarks;
 }
-const markName = (to) => to === ON ? "a line" : "a cross";
+const NUMBER_WORDS = ["no", "one", "two", "three", "four"];
+const countWord = (count) => NUMBER_WORDS[count] ?? String(count);
 function deductionsBy(rule, state, board) {
   const deductions = [];
   const probe = state.clone();
@@ -535,55 +536,91 @@ function deductionsBy(rule, state, board) {
   deductions.sort((a, b) => a.edge - b.edge);
   return deductions;
 }
-function explain(puzzle, state, deduction) {
+function direction(size, from, to) {
+  if (to === from - size) return "above it";
+  if (to === from + size) return "below it";
+  if (to === from - 1) return "to its left";
+  return "to its right";
+}
+function closedSides(puzzle, board, state, quiet, cell, except) {
+  const size = puzzle.n;
+  const geometry = state.geometry;
+  const row = Math.floor(cell / size);
+  const col = cell % size;
+  const reasons = [];
+  if (row === 0) reasons.push("above it is the edge of the board");
+  if (row === size - 1) reasons.push("below it is the edge of the board");
+  if (col === 0) reasons.push("to its left is the edge of the board");
+  if (col === size - 1) reasons.push("to its right is the edge of the board");
+  for (const edge of geometry.edgesAround[cell]) {
+    if (edge === except || state.edgeValues[edge] !== OFF) continue;
+    const neighbour = across(geometry, edge, cell);
+    const where = direction(size, cell, neighbour);
+    const why = quiet.get(edge);
+    if (puzzle.blocked[neighbour]) reasons.push(`the cell ${where} is blocked`);
+    else if (puzzle.walls[edge]) reasons.push(`there is a wall ${where}`);
+    else if (board.edges[edge] === CROSS) reasons.push(`the side ${where} is crossed out`);
+    else if (why?.rule === "full") reasons.push(`the cell ${where} already has its two pipes`);
+    else if (why?.rule === "loop") reasons.push(`a pipe ${where} would close a small loop too early`);
+    else reasons.push(`the side ${where} is closed`);
+  }
+  return reasons;
+}
+const joinWords = (parts) => parts.length <= 1 ? parts[0] ?? "" : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+function explainPipe(puzzle, board, state, quiet, deduction) {
+  const size = puzzle.n;
+  const geometry = state.geometry;
+  const cell = deduction.change.reasonCells[0];
+  const where = cellName(cell, size);
+  const { on } = state.countAround(cell);
+  const next = across(geometry, deduction.edge, cell);
+  const toward = next === cell - size ? "up" : next === cell + size ? "down" : next === cell - 1 ? "left" : "right";
+  const closed = closedSides(puzzle, board, state, quiet, cell, deduction.edge);
+  const general = "The loop passes through every open cell, so each one needs exactly two pipes.";
+  const count = on === 1 ? `The cell at ${where} has one pipe already and only one other side is still open` : `Only two sides of the cell at ${where} are still open`;
+  return `${general} ${count}, because ${joinWords(closed)}. So draw the pipe leading ${toward} from it.`;
+}
+function explainCross(puzzle, state, deduction) {
   const size = puzzle.n;
   const change = deduction.change;
   const cell = change.reasonCells[0];
   const where = cellName(cell, size);
-  switch (change.rule) {
-    case "full":
-      return `The cell at ${where} already has its two lines, so the loop cannot use any other side of it. Mark this one with a cross.`;
-    case "forced": {
-      const { on } = state.countAround(cell);
-      return on === 1 ? `The cell at ${where} has one line and only one way left to go: the other sides are walls, blocked cells or crosses. The loop has to pass through it, so draw this line.` : `The cell at ${where} has only two ways out: the other sides are walls, blocked cells, the edge of the board or crosses. The loop has to pass through every cell, so it must use both. Draw this line.`;
-    }
-    case "loop": {
-      const fromCell = cellName(change.reasonCells[0], size);
-      const toCell = cellName(change.reasonCells[1] ?? change.reasonCells[0], size);
-      return `The path that runs from ${fromCell} to ${toCell} has cells outside it. A line here would close it into a small loop, and there can only be one loop through every cell. Mark this edge with a cross.`;
-    }
-    default:
-      return `This edge must be ${markName(deduction.to)}.`;
+  if (change.rule === "full") {
+    return `Each cell has exactly two pipes, one in and one out. The cell at ${where} already has both, so the loop cannot use any other side of it: cross this one out.`;
   }
+  const fromCell = cellName(change.reasonCells[0], size);
+  const toCell = cellName(change.reasonCells[1] ?? change.reasonCells[0], size);
+  return `There is only one loop and it passes through all ${state.openCellCount} open cells. The pipes from ${fromCell} to ${toCell} already form one path; joining its two ends here would close a loop that leaves cells out, so cross this edge out.`;
 }
 function failReason(fail, size) {
   switch (fail.rule) {
     case "degree":
     case "full":
     case "forced":
-      return `the cell at ${cellName(fail.cells[0], size)} would be left with the wrong number of lines`;
+      return `the cell at ${cellName(fail.cells[0], size)} would be left with the wrong number of pipes (every cell needs exactly two)`;
     case "loop":
       return "a small loop would close without going through every cell";
     case "connect":
-      return "some cells would be cut off from the rest of the board";
+      return "some cells would be cut off from the rest of the board, so the loop could not reach them";
     case "cut":
-      return `the cell at ${cellName(fail.cells[0], size)} would be the only link between two parts of the board, and a loop cannot pass through a cell like that`;
+      return `the cell at ${cellName(fail.cells[0], size)} would be the only link between two parts of the board, and a loop cannot pass through a cell like that and come back`;
     default:
       return "the rules could no longer be met";
   }
 }
-function probeHint(puzzle, board, state, deep) {
+function probeHint(puzzle, board, state, deep, pipesOnly) {
   const edgeIdOffset = puzzle.n * puzzle.n;
   for (let edge = 0; edge < state.edgeValues.length; edge++) {
     if (board.edges[edge] !== BLANK || state.edgeValues[edge] !== UNKNOWN) continue;
-    for (const option of [ON, OFF]) {
+    for (const option of pipesOnly ? [OFF] : [ON, OFF]) {
       const trial = state.clone();
       trial.edgeValues[edge] = option;
       if (propagate(trial, deep)) continue;
       const fail = trial.failure;
       const correct = option === ON ? OFF : ON;
+      const text = correct === ON ? `Draw a pipe here. Suppose this edge stayed empty and follow what that forces: ${failReason(fail, puzzle.n)}. So the loop must run along it.` : `Suppose there were a pipe here and follow what that forces: ${failReason(fail, puzzle.n)}. So this edge must be crossed out.`;
       return {
-        text: `Try ${markName(option)} on this edge and follow what that forces: ${failReason(fail, puzzle.n)}. So it cannot be ${markName(option)}; it must be ${markName(correct)}.`,
+        text,
         tone: "info",
         targets: [edgeIdOffset + edge],
         related: fail.cells.slice(0, 4),
@@ -593,55 +630,91 @@ function probeHint(puzzle, board, state, deep) {
   }
   return null;
 }
-function loopyHint(puzzle, board) {
-  const edgeIdOffset = puzzle.n * puzzle.n;
-  if (isSolved(puzzle, board)) return null;
+function mistakeHint(puzzle, board) {
+  const size = puzzle.n;
+  const edgeIdOffset = size * size;
   const conflicts = findConflicts(puzzle, board);
   if (conflicts.length > 0) {
-    return {
-      text: "Something on the board breaks a rule: a cell with three lines, a loop that closes too soon, or a cell that can no longer get two lines. The highlighted cells are where; undo or clear a mark there.",
-      tone: "warn",
-      targets: conflicts,
-      related: []
-    };
+    const state = stateFromBoard(puzzle, board.edges);
+    const cell = conflicts[0];
+    const { on, unknown } = state.countAround(cell);
+    const where = cellName(cell, size);
+    let text;
+    if (on > 2) text = `Every cell has exactly two pipes, one in and one out, but the cell at ${where} has ${countWord(on)}. Remove one of them.`;
+    else if (on + unknown < 2) text = `Every cell needs two pipes, but the cell at ${where} has only ${countWord(on + unknown)} ${on + unknown === 1 ? "side" : "sides"} left that could take one. One of the crosses around it is wrong.`;
+    else text = `These pipes close into a loop, but it leaves cells out. There is only one loop and it must pass through every open cell, so one of these pipes is wrong.`;
+    return { text, tone: "warn", targets: conflicts, related: [] };
   }
   const wrong = findWrongMarks(puzzle, board);
   if (wrong.length > 0) {
     const edge = wrong[0] - edgeIdOffset;
     const isLine = board.edges[edge] === LINE;
     return {
-      text: isLine ? "This line is wrong: the loop does not run along this edge." : "This cross is wrong: the loop does run along this edge.",
+      text: isLine ? "This pipe is wrong: the loop does not run along this edge. Remove it before going on, or the next steps will go astray." : "This cross is wrong: the loop does run along this edge. Clear it and draw a pipe instead.",
       tone: "warn",
       targets: [wrong[0]],
       related: []
     };
   }
+  return null;
+}
+function loopyHint(puzzle, board) {
+  const edgeIdOffset = puzzle.n * puzzle.n;
+  if (isSolved(puzzle, board)) return null;
+  const mistake = mistakeHint(puzzle, board);
+  if (mistake) return mistake;
   const state = stateFromBoard(puzzle, board.edges);
   const check = state.clone();
   if (!propagate(check, true)) return null;
-  for (const rule of [ruleFull, ruleForced, ruleLoop]) {
+  const work = state.clone();
+  const quiet = /* @__PURE__ */ new Map();
+  for (let round = 0; round < 80; round++) {
+    const pipe = deductionsBy(ruleForced, work, board)[0];
+    if (pipe) {
+      return {
+        text: explainPipe(puzzle, board, work, quiet, pipe),
+        tone: "info",
+        targets: [edgeIdOffset + pipe.edge],
+        related: [pipe.change.reasonCells[0]],
+        answer: { cell: edgeIdOffset + pipe.edge, value: "ink" }
+      };
+    }
+    let crossed = false;
+    for (const rule of [ruleFull, ruleLoop]) {
+      for (const deduction of deductionsBy(rule, work, board)) {
+        if (quiet.has(deduction.edge)) continue;
+        quiet.set(deduction.edge, deduction.change);
+        work.edgeValues[deduction.edge] = OFF;
+        crossed = true;
+      }
+    }
+    if (!crossed) break;
+  }
+  const pipeTrial = probeHint(puzzle, board, work, false, true) ?? probeHint(puzzle, board, work, true, true);
+  if (pipeTrial) return pipeTrial;
+  for (const rule of [ruleFull, ruleLoop]) {
     const deduction = deductionsBy(rule, state, board)[0];
     if (deduction) {
       return {
-        text: explain(puzzle, state, deduction),
+        text: explainCross(puzzle, state, deduction),
         tone: "info",
         targets: [edgeIdOffset + deduction.edge],
         related: Array.from(new Set(deduction.change.reasonCells.filter((cell) => cell >= 0))).slice(0, 4),
-        answer: { cell: edgeIdOffset + deduction.edge, value: deduction.to === ON ? "ink" : "empty" }
+        answer: { cell: edgeIdOffset + deduction.edge, value: "empty" }
       };
     }
   }
-  const trial = probeHint(puzzle, board, state, false) ?? probeHint(puzzle, board, state, true);
+  const trial = probeHint(puzzle, board, state, false, false) ?? probeHint(puzzle, board, state, true, false);
   if (trial) return trial;
   for (let edge = 0; edge < state.edgeValues.length; edge++) {
     if (board.edges[edge] !== BLANK || state.edgeValues[edge] !== UNKNOWN) continue;
-    const onLoop = puzzle.solution[edge] === 1;
+    if (puzzle.solution[edge] !== 1) continue;
     return {
-      text: `This edge must be ${onLoop ? "a line" : "a cross"}, but no short rule shows it. Try it the other way and follow the consequences through several steps.`,
+      text: "Draw a pipe here. No short rule shows it yet: try leaving it out and follow the consequences through several steps.",
       tone: "info",
       targets: [edgeIdOffset + edge],
       related: [],
-      answer: { cell: edgeIdOffset + edge, value: onLoop ? "ink" : "empty" }
+      answer: { cell: edgeIdOffset + edge, value: "ink" }
     };
   }
   return null;
@@ -897,7 +970,11 @@ function createLoopyBoardView(host) {
       const [bx, by] = centreOf(geometry.secondCellOf[edge]);
       layers.over.append(svgNode("path", { d: `M${ax} ${ay}L${bx} ${by}` }, kind));
     };
-    for (const edge of edgeTargets) drawEdge(edge, "lp-target");
+    const ghostPipe = hint?.answer?.value === "ink" && hint.tone === "info";
+    for (const edge of edgeTargets) {
+      drawEdge(edge, "lp-target");
+      if (ghostPipe && board.edges[edge] !== LINE) drawEdge(edge, "lp-ghost");
+    }
     for (const i of cellTargets) drawRing(i, "target");
     if (hint) {
       for (const target of hint.related) if (target < edgeIdOffset && !cellTargets.includes(target)) drawRing(target, "related");
@@ -1056,6 +1133,98 @@ function createLoopyBoardView(host) {
     }
   };
 }
+function sketch(n, loop, blocked = [], walls = []) {
+  const geometry = boardGeometry(n);
+  const solution = new Array(geometry.edgeCount).fill(0);
+  loop.forEach((cell, i) => solution[edgeBetween(geometry, cell, loop[(i + 1) % loop.length])] = 1);
+  const wallEdges = new Array(geometry.edgeCount).fill(0);
+  for (const [first, second] of walls) wallEdges[edgeBetween(geometry, first, second)] = 1;
+  return {
+    v: 1,
+    seed: 0,
+    difficulty: "easy",
+    variant: "",
+    n,
+    blocked: Array.from({ length: n * n }, (_, cell) => blocked.includes(cell) ? 1 : 0),
+    walls: wallEdges,
+    solution,
+    score: 0
+  };
+}
+function withLines(puzzle, lines) {
+  const geometry = boardGeometry(puzzle.n);
+  const edges = new Array(geometry.edgeCount).fill(0);
+  for (const [first, second] of lines) edges[edgeBetween(geometry, first, second)] = LINE;
+  return { edges };
+}
+function loopyTutorial() {
+  const square = sketch(2, [0, 1, 3, 2]);
+  const ring = sketch(3, [0, 1, 2, 5, 8, 7, 6, 3], [4]);
+  const walled = sketch(4, [0, 1, 2, 3, 7, 6, 5, 9, 10, 11, 15, 14, 13, 12, 8, 4], [], [
+    [4, 5],
+    [8, 9],
+    [6, 10]
+  ]);
+  const crossEdge = edgeBetween(boardGeometry(4), 1, 5);
+  return [
+    {
+      title: "Draw the river",
+      text: "The river is one closed loop. It runs from the middle of a cell to the middle of a neighbour, up, down, left or right, and passes through every open cell exactly once. Drag from cell to cell to draw it, and drag back over a line to take it away.",
+      task: "Draw a loop through all four cells.",
+      doneText: "A closed loop through every cell: solved.",
+      stage: { puzzle: square }
+    },
+    {
+      title: "Blocked cells",
+      text: "A blocked cell is left out: the river never enters it. Every other cell is on the loop, so each open cell has exactly two lines, one in and one out.",
+      task: "Finish the river around the blocked cell in the middle.",
+      doneText: "Every open cell has its two lines.",
+      stage: {
+        puzzle: ring,
+        board: withLines(ring, [
+          [3, 0],
+          [0, 1],
+          [1, 2],
+          [8, 7],
+          [7, 6]
+        ])
+      }
+    },
+    {
+      title: "Walls and crosses",
+      text: "The river never crosses a wall, the thick bars between cells. When you know the river cannot use a side of a cell, tap near that side to put a cross on it; tap it again to clear it.",
+      task: "The highlighted cell already has its two lines, so the river cannot leave through its top. Tap near its top side to cross it.",
+      doneText: "Crossed: that side is ruled out.",
+      stage: {
+        puzzle: walled,
+        board: withLines(walled, [
+          [5, 6],
+          [5, 9]
+        ]),
+        highlight: [5],
+        goal: (board) => board.edges[crossEdge] === CROSS
+      }
+    },
+    {
+      title: "One loop",
+      text: "The lines must make one single loop. A small closed loop that leaves cells out turns red, and so does a cell with three lines. Corners are a good start: a corner cell has only two sides, so the river uses both.",
+      task: "Finish the river on this board.",
+      doneText: "One loop through every cell: that is a solved board.",
+      stage: {
+        puzzle: walled,
+        board: withLines(walled, [
+          [5, 6],
+          [5, 9],
+          [4, 8]
+        ])
+      }
+    },
+    {
+      title: "Ready",
+      text: "Bigger boards work the same way. If you get stuck, Hint shows where the next line goes and explains why, and warns you first if something on the board is wrong."
+    }
+  ];
+}
 const LOGO = `<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect x="5" y="5" width="38" height="38" rx="9" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2"/>
 <path d="M14 15h12v9h8v9H20v-9h-6z" fill="none" stroke="var(--lp-river)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M14 15h12v9h8v9H20v-9h-6z" fill="none" stroke="var(--lp-river-hi)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/></svg>`;
@@ -1084,6 +1253,7 @@ const loopyUi = {
     },
     { title: "Hints", body: "A hint names the clearest next step and explains the rule behind it, or warns you about a wrong mark first. Using a hint or Reveal means the puzzle no longer counts as solved without help." }
   ],
+  tutorial: loopyTutorial,
   assist: { name: "Cross finished cells", description: "After you draw, put a cross on the other sides of every cell that already has its two lines." },
   hintDescription: "Show the Hint button. A hint names the next sure step and the rule behind it.",
   revealDescription: "Show the Reveal button, which fixes a wrong mark or fills in one correct edge.",

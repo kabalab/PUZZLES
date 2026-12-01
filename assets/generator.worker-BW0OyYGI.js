@@ -133,31 +133,51 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     geometryCache.set(size, geometry);
     return geometry;
   }
-  const RUNS = (() => {
-    const runCounts = new Uint8Array(256);
-    for (let mask = 0; mask < 256; mask++) {
-      if (mask === 255) {
-        runCounts[mask] = 1;
-        continue;
+  function runLengths(mask) {
+    if (mask === 0) return [];
+    if (mask === 255) return [8];
+    let start = 0;
+    while (mask >> start & 1) start++;
+    const lengths = [];
+    let run = 0;
+    for (let step = 1; step <= 8; step++) {
+      const position = (start + step) % 8;
+      if (mask >> position & 1) run++;
+      else if (run > 0) {
+        lengths.push(run);
+        run = 0;
       }
-      let runs = 0;
-      for (let position = 0; position < 8; position++) {
-        const here = mask >> position & 1;
-        const before = mask >> (position + 7) % 8 & 1;
-        if (here === 1 && before === 0) runs++;
-      }
-      runCounts[mask] = runs;
     }
-    return runCounts;
+    if (run > 0) lengths.push(run);
+    return lengths.sort((a, b) => b - a);
+  }
+  const codeOf = (lengths) => lengths.reduce((code, length) => code * 10 + length, 0);
+  const RUN_CODE = (() => {
+    const codes = new Uint16Array(256);
+    for (let mask = 0; mask < 256; mask++) codes[mask] = codeOf(runLengths(mask));
+    return codes;
   })();
-  function groupsAround(geometry, centre, filled) {
+  const MASKS_BY_CODE = (() => {
+    const byCode = /* @__PURE__ */ new Map();
+    for (let mask = 0; mask < 256; mask++) {
+      const code = RUN_CODE[mask];
+      let list = byCode.get(code);
+      if (!list) byCode.set(code, list = []);
+      list.push(mask);
+    }
+    return byCode;
+  })();
+  function ringMask(geometry, centre, filled) {
     const ring = geometry.ring[centre];
     let mask = 0;
     for (let position = 0; position < 8; position++) {
       const cell = ring[position];
       if (cell >= 0 && filled(cell)) mask |= 1 << position;
     }
-    return RUNS[mask];
+    return mask;
+  }
+  function runCodeAround(geometry, centre, filled) {
+    return RUN_CODE[ringMask(geometry, centre, filled)];
   }
   const INK_A = 1;
   const INK_B = 2;
@@ -168,6 +188,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   const GIVEN_A = 1;
   const GIVEN_B = 2;
   const FIXED_EMPTY = 3;
+  const PUZZLE_FORMAT = 2;
   const EMPTY_BIT = 1;
   const INK_A_BIT = 2;
   const INK_B_BIT = 4;
@@ -252,61 +273,55 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     return changed;
   };
-  const ruleAdjacent = (state, emit) => {
-    if (state.shape.inks !== 2) return false;
-    let changed = false;
-    for (let cell = 0; cell < state.domains.length; cell++) {
-      const domain = state.domains[cell];
-      if (domain !== INK_A_BIT && domain !== INK_B_BIT) continue;
-      const otherInk = domain === INK_A_BIT ? INK_B_BIT : INK_A_BIT;
-      for (const neighbour of state.geometry.neighbours[cell]) {
-        if ((state.domains[neighbour] & otherInk) === 0) continue;
-        if (narrow(state, neighbour, ~otherInk & 7, "adjacent", [cell], emit)) changed = true;
-        if (state.failure) return true;
+  function clueOptions(shape, geometry, clueCell, domainOf) {
+    const ring = geometry.ring[clueCell];
+    let allowA = 0;
+    let allowB = 0;
+    let allowEmpty = 0;
+    for (let position = 0; position < 8; position++) {
+      const cell = ring[position];
+      const bit = 1 << position;
+      if (cell < 0) {
+        allowEmpty |= bit;
+        continue;
+      }
+      const domain = domainOf(cell);
+      if (domain & INK_A_BIT) allowA |= bit;
+      if (domain & INK_B_BIT) allowB |= bit;
+      if (domain & EMPTY_BIT) allowEmpty |= bit;
+    }
+    const masksA = MASKS_BY_CODE.get(shape.clues[clueCell]) ?? [];
+    const masksB = shape.inks === 2 ? MASKS_BY_CODE.get(shape.cluesB[clueCell]) ?? [] : [0];
+    const options = [];
+    for (const a of masksA) {
+      if (a & ~allowA) continue;
+      for (const b of masksB) {
+        if (b & ~allowB || a & b) continue;
+        if (~(a | b) & 255 & ~allowEmpty) continue;
+        options.push({ a, b });
       }
     }
-    return changed;
-  };
+    return options;
+  }
+  const optionBit = (option, position) => option.a >> position & 1 ? INK_A_BIT : option.b >> position & 1 ? INK_B_BIT : EMPTY_BIT;
   const ruleClue = (state, emit) => {
     let changed = false;
     const { geometry } = state;
-    const openPositions = [];
+    const domainOf = (cell) => state.domains[cell];
     for (let i = 0; i < state.domains.length; i++) {
-      const clueValue = state.shape.clues[i];
-      if (clueValue < 0) continue;
+      if (state.shape.clues[i] < 0) continue;
       const ring = geometry.ring[i];
-      let inkedMask = 0;
-      openPositions.length = 0;
-      for (let position = 0; position < 8; position++) {
-        const cell = ring[position];
-        if (cell < 0) continue;
-        const domain = state.domains[cell];
-        if (isSureInk(domain)) inkedMask |= 1 << position;
-        else if (mayBeInk(domain)) openPositions.push(position);
-      }
-      const openCount = openPositions.length;
-      let canFill = 0;
-      let canEmpty = 0;
-      let anyFits = false;
-      for (let subset = 0; subset < 1 << openCount; subset++) {
-        let mask = inkedMask;
-        for (let j = 0; j < openCount; j++) if (subset >> j & 1) mask |= 1 << openPositions[j];
-        if (RUNS[mask] !== clueValue) continue;
-        anyFits = true;
-        canFill |= subset;
-        canEmpty |= ~subset & (1 << openCount) - 1;
-      }
-      if (!anyFits) {
+      const options = clueOptions(state.shape, geometry, i, domainOf);
+      if (options.length === 0) {
         state.failure = { rule: "clue", cells: [i] };
         return true;
       }
-      for (let j = 0; j < openCount; j++) {
-        const cell = ring[openPositions[j]];
-        if ((canFill >> j & 1) === 0) {
-          if (narrow(state, cell, EMPTY_BIT, "clue", [i], emit)) changed = true;
-        } else if ((canEmpty >> j & 1) === 0) {
-          if (narrow(state, cell, ANY_INK_BITS, "clue", [i], emit)) changed = true;
-        }
+      for (let position = 0; position < 8; position++) {
+        const cell = ring[position];
+        if (cell < 0) continue;
+        let allowed = 0;
+        for (const option of options) allowed |= optionBit(option, position);
+        if (narrow(state, cell, allowed, "clue", [i], emit)) changed = true;
         if (state.failure) return true;
       }
     }
@@ -382,9 +397,12 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     for (let current = cell; current >= 0; current = parent[current]) if (current === ancestor) return true;
     return false;
   }
+  const PAIR_COMBINATION_LIMIT = 6e3;
   const rulePair = (state, emit) => {
     let changed = false;
     const { geometry } = state;
+    const size = geometry.size;
+    const domainOf = (cell) => state.domains[cell];
     const clueCells = [];
     for (let i = 0; i < state.domains.length; i++) if (state.shape.clues[i] >= 0) clueCells.push(i);
     for (let firstIndex = 0; firstIndex < clueCells.length; firstIndex++) {
@@ -392,100 +410,106 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       const firstRing = geometry.ring[firstClue];
       for (let secondIndex = firstIndex + 1; secondIndex < clueCells.length; secondIndex++) {
         const secondClue = clueCells[secondIndex];
+        if (Math.abs((firstClue / size | 0) - (secondClue / size | 0)) > 2 || Math.abs(firstClue % size - secondClue % size) > 2) continue;
         const secondRing = geometry.ring[secondClue];
-        if (Math.abs((firstClue / geometry.size | 0) - (secondClue / geometry.size | 0)) > 2 || Math.abs(firstClue % geometry.size - secondClue % geometry.size) > 2) continue;
-        const openCells = [];
-        let overlaps = false;
-        for (const cell of firstRing) {
-          if (cell >= 0 && mayBeInk(state.domains[cell]) && !isSureInk(state.domains[cell]) && !openCells.includes(cell)) openCells.push(cell);
+        const unionCells = [];
+        const indexOf = (cell) => {
+          let index = unionCells.indexOf(cell);
+          if (index < 0) index = unionCells.push(cell) - 1;
+          return index;
+        };
+        const firstAt = firstRing.map((cell) => cell < 0 ? -1 : indexOf(cell));
+        const secondAt = secondRing.map((cell) => cell < 0 ? -1 : indexOf(cell));
+        const sharedPositions = [];
+        for (let position = 0; position < 8; position++) {
+          const index = secondAt[position];
+          if (index < 0) continue;
+          const firstPosition = firstAt.indexOf(index);
+          if (firstPosition >= 0) sharedPositions.push([firstPosition, position]);
         }
-        for (const cell of secondRing) {
-          if (cell >= 0 && mayBeInk(state.domains[cell]) && !isSureInk(state.domains[cell])) {
-            if (openCells.includes(cell)) overlaps = true;
-            else openCells.push(cell);
-          }
+        if (sharedPositions.length === 0) continue;
+        if (sharedPositions.every(([firstPosition]) => isSingle(domainOf(firstRing[firstPosition])))) continue;
+        const firstOptions = clueOptions(state.shape, geometry, firstClue, domainOf);
+        const secondOptions = clueOptions(state.shape, geometry, secondClue, domainOf);
+        if (firstOptions.length === 0 || secondOptions.length === 0) {
+          state.failure = { rule: "pair", cells: [firstClue, secondClue] };
+          return true;
         }
-        if (!overlaps || openCells.length > 12) continue;
-        const openCount = openCells.length;
-        const openIndexOf = /* @__PURE__ */ new Map();
-        openCells.forEach((cell, j) => openIndexOf.set(cell, j));
-        const candidateBlocks = [];
+        if (firstOptions.length < 2 && secondOptions.length < 2) continue;
+        if (firstOptions.length * secondOptions.length > PAIR_COMBINATION_LIMIT * 8) continue;
+        const sharedKey = (option, positionOf) => {
+          let key = 0;
+          for (const pair of sharedPositions) key = key * 8 + optionBit(option, positionOf(pair));
+          return key;
+        };
+        const byKey = /* @__PURE__ */ new Map();
+        for (const option of secondOptions) {
+          const key = sharedKey(option, (pair) => pair[1]);
+          let list = byKey.get(key);
+          if (!list) byKey.set(key, list = []);
+          list.push(option);
+        }
+        const unionCount = unionCells.length;
+        const blocks = [];
         const seenBlocks = /* @__PURE__ */ new Set();
-        for (const cell of openCells) {
+        for (const cell of unionCells) {
           for (const blockId of geometry.blocksOf[cell]) {
             if (seenBlocks.has(blockId)) continue;
             seenBlocks.add(blockId);
-            const cells = geometry.blocks[blockId];
-            let fullyCovered = true;
-            const openBits = [];
-            for (const blockCell of cells) {
-              const domain = state.domains[blockCell];
-              if (openIndexOf.has(blockCell)) openBits.push(openIndexOf.get(blockCell));
-              else if (!isSureInk(domain)) fullyCovered = false;
+            const indices = [];
+            let possible = true;
+            for (const blockCell of geometry.blocks[blockId]) {
+              const index = unionCells.indexOf(blockCell);
+              if (index >= 0) indices.push(index);
+              else if (!isSureInk(domainOf(blockCell))) possible = false;
             }
-            if (fullyCovered) candidateBlocks.push({ open: openBits, fixedInk: true });
+            if (possible) blocks.push(indices);
           }
         }
-        const firstClueValue = state.shape.clues[firstClue];
-        const secondClueValue = state.shape.clues[secondClue];
-        const describeRing = (ring) => {
-          const openBitAt = [];
-          let inkedMask = 0;
-          for (let position = 0; position < 8; position++) {
-            const cell = ring[position];
-            const bit = cell < 0 ? void 0 : openIndexOf.get(cell);
-            openBitAt.push(bit === void 0 ? -1 : bit);
-            if (cell >= 0 && bit === void 0 && isSureInk(state.domains[cell])) inkedMask |= 1 << position;
-          }
-          return { openBitAt, inkedMask };
-        };
-        const firstRingInfo = describeRing(firstRing);
-        const secondRingInfo = describeRing(secondRing);
-        const maskOf = (ringInfo, subset) => {
-          let mask = ringInfo.inkedMask;
-          for (let position = 0; position < 8; position++) {
-            const bit = ringInfo.openBitAt[position];
-            if (bit >= 0 && (subset >> bit & 1) === 1) mask |= 1 << position;
-          }
-          return mask;
-        };
-        let canFill = 0;
-        let canEmpty = 0;
+        const values = new Uint8Array(unionCount);
+        const allowed = new Uint8Array(unionCount);
         let anyFits = false;
-        for (let subset = 0; subset < 1 << openCount; subset++) {
-          let coversBlock = false;
-          for (const block of candidateBlocks) {
-            let allInked = true;
-            for (const j of block.open) if ((subset >> j & 1) === 0) allInked = false;
-            if (allInked) {
-              coversBlock = true;
-              break;
+        let combinations = 0;
+        for (const firstOption of firstOptions) {
+          const matches = byKey.get(sharedKey(firstOption, (pair) => pair[0]));
+          if (!matches) continue;
+          for (const secondOption of matches) {
+            if (++combinations > PAIR_COMBINATION_LIMIT) break;
+            values.fill(0);
+            for (let position = 0; position < 8; position++) {
+              const firstIndexAt = firstAt[position];
+              if (firstIndexAt >= 0) values[firstIndexAt] = optionBit(firstOption, position);
+              const secondIndexAt = secondAt[position];
+              if (secondIndexAt >= 0) values[secondIndexAt] = optionBit(secondOption, position);
             }
+            let fits = true;
+            for (const block of blocks) {
+              if (block.every((index) => values[index] !== EMPTY_BIT)) {
+                fits = false;
+                break;
+              }
+            }
+            if (!fits) continue;
+            anyFits = true;
+            for (let index = 0; index < unionCount; index++) allowed[index] = allowed[index] | values[index];
           }
-          if (coversBlock) continue;
-          if (RUNS[maskOf(firstRingInfo, subset)] !== firstClueValue || RUNS[maskOf(secondRingInfo, subset)] !== secondClueValue) continue;
-          anyFits = true;
-          canFill |= subset;
-          canEmpty |= ~subset & (1 << openCount) - 1;
+          if (combinations > PAIR_COMBINATION_LIMIT) break;
         }
+        if (combinations > PAIR_COMBINATION_LIMIT) continue;
         if (!anyFits) {
           state.failure = { rule: "pair", cells: [firstClue, secondClue] };
           return true;
         }
-        for (let j = 0; j < openCount; j++) {
-          const cell = openCells[j];
-          if ((canFill >> j & 1) === 0) {
-            if (narrow(state, cell, EMPTY_BIT, "pair", [firstClue, secondClue], emit)) changed = true;
-          } else if ((canEmpty >> j & 1) === 0) {
-            if (narrow(state, cell, ANY_INK_BITS, "pair", [firstClue, secondClue], emit)) changed = true;
-          }
+        for (let index = 0; index < unionCount; index++) {
+          if (narrow(state, unionCells[index], allowed[index], "pair", [firstClue, secondClue], emit)) changed = true;
           if (state.failure) return true;
         }
       }
     }
     return changed;
   };
-  const BASIC_RULES = [ruleBlock, ruleAdjacent, ruleClue, ruleLink];
+  const isSingle = (domain) => domain === EMPTY_BIT || domain === INK_A_BIT || domain === INK_B_BIT;
+  const BASIC_RULES = [ruleBlock, ruleClue, ruleLink];
   function propagate(state, rules = BASIC_RULES) {
     for (let guard = 0; guard < 400; guard++) {
       let changed = false;
@@ -530,16 +554,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       if (fixedValue === FIXED_EMPTY && value !== 0) return false;
     }
     for (const block of geometry.blocks) if (block.every((cell) => cells[cell] !== 0)) return false;
-    if (puzzle.inks === 2) {
-      for (let i = 0; i < geometry.cellCount; i++) {
-        const value = cells[i];
-        if (value === 0) continue;
-        for (const neighbour of geometry.neighbours[i]) {
-          const neighbourValue = cells[neighbour];
-          if (neighbourValue !== 0 && neighbourValue !== value) return false;
-        }
-      }
-    }
     for (let colour = 1; colour <= puzzle.inks; colour++) {
       let hasColour = false;
       for (let i = 0; i < geometry.cellCount; i++) if (cells[i] === colour) hasColour = true;
@@ -548,7 +562,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     for (let i = 0; i < geometry.cellCount; i++) {
       const clueValue = puzzle.clues[i];
-      if (clueValue >= 0 && groupsAround(geometry, i, (cell) => cells[cell] !== 0) !== clueValue) return false;
+      if (clueValue < 0) continue;
+      if (puzzle.inks === 1) {
+        if (runCodeAround(geometry, i, (cell) => cells[cell] !== 0) !== clueValue) return false;
+      } else {
+        if (runCodeAround(geometry, i, (cell) => cells[cell] === INK_A) !== clueValue) return false;
+        if (runCodeAround(geometry, i, (cell) => cells[cell] === INK_B) !== puzzle.cluesB[i]) return false;
+      }
     }
     return true;
   }
@@ -646,11 +666,15 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       return row;
     }
     const mirrored = new SeededRandom(mixSeed("ribbon-side", ribbonSeed)).chance(0.5);
-    const half = Math.floor((size - 1) / 2);
-    const inkAColumn = random.nextInt(half);
-    const inkBColumn = size - 1 - random.nextInt(half);
-    row[mirrored ? size - 1 - inkAColumn : inkAColumn] = 1;
-    row[mirrored ? size - 1 - inkBColumn : inkBColumn] = 2;
+    const left = random.nextInt(size - 2);
+    const right = left + 2 + random.nextInt(size - 2 - left);
+    const leftWide = left + 2 < right && random.chance(0.3);
+    const rightWide = right + 1 < size && random.chance(0.3);
+    const columnsOf = (first, wide) => wide ? [first, first + 1] : [first];
+    const leftColumns = columnsOf(left, leftWide);
+    const rightColumns = columnsOf(right, rightWide);
+    for (const col of leftColumns) row[mirrored ? size - 1 - col : col] = 1;
+    for (const col of rightColumns) row[mirrored ? size - 1 - col : col] = 2;
     return row;
   }
   const valueOf = (domain) => domain === INK_A_BIT ? 1 : domain === INK_B_BIT ? 2 : 0;
@@ -700,7 +724,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     search(start.clone());
     return { solutions, nodes };
   }
-  const GENERATOR_VERSION = 1;
+  const GENERATOR_VERSION = 3;
   const TIERS = {
     easy: { removeWith: 0, needs: (result) => result.stage === 0, inkFraction: 0.42 },
     medium: { removeWith: 1, needs: (result) => result.stage === 1, inkFraction: 0.42 },
@@ -716,13 +740,12 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       if (fixed[i] === GIVEN_A) solution[i] = 1;
       if (fixed[i] === GIVEN_B) solution[i] = 2;
     }
+    const bottomStart = cellCount - size;
+    const settled = (i) => fixed[i] !== FREE || spec.bottomRow !== null && i >= bottomStart;
+    if (spec.bottomRow) spec.bottomRow.forEach((value, col) => solution[bottomStart + col] = value);
     const isFreeOrGiven = (i) => fixed[i] === FREE || fixed[i] === GIVEN_A || fixed[i] === GIVEN_B;
-    const canPlace = (i, colour) => {
-      if (solution[i] !== 0 || fixed[i] !== FREE) return false;
-      for (const neighbour of geometry.neighbours[i]) {
-        const neighbourValue = solution[neighbour];
-        if (neighbourValue !== 0 && neighbourValue !== colour) return false;
-      }
+    const canPlace = (i, _colour) => {
+      if (solution[i] !== 0 || settled(i)) return false;
       for (const blockId of geometry.blocksOf[i]) {
         let inkedCells = 0;
         for (const cell of geometry.blocks[blockId]) if (cell !== i && solution[cell] !== 0) inkedCells++;
@@ -730,11 +753,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       }
       return true;
     };
-    const usableCount = [...Array(cellCount).keys()].filter((i) => fixed[i] !== FIXED_EMPTY).length;
+    const usableCount = [...Array(cellCount).keys()].filter((i) => !settled(i)).length + size;
     const targetEach = Math.max(4, Math.round(usableCount * TIERS[spec.difficulty].inkFraction * (0.9 + random.nextFloat() * 0.25) / inks));
     for (let colour = 1; colour <= inks; colour++) {
       if (!solution.includes(colour)) {
-        const starts = [...Array(cellCount).keys()].filter((i) => canPlace(i, colour) && !(colour === 2 && geometry.neighbours[i].some((neighbour) => solution[neighbour] === 1)));
+        const starts = [...Array(cellCount).keys()].filter((i) => canPlace(i));
         if (starts.length === 0) return null;
         solution[random.pickOne(starts)] = colour;
       }
@@ -744,38 +767,55 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         const route = connect(random, spec, solution, pieces, colour, canPlace);
         if (!route) return null;
         for (const cell of route) {
-          if (!canPlace(cell, colour)) return null;
+          if (!canPlace(cell)) return null;
           solution[cell] = colour;
         }
       }
-      let count = solution.filter((value) => value === colour).length;
-      for (let guard = 0; guard < cellCount * 6 && count < targetEach; guard++) {
-        const options = [];
-        for (let i = 0; i < cellCount; i++) {
-          if (solution[i] !== colour) continue;
-          for (const neighbour of geometry.neighbours[i]) {
-            if (!canPlace(neighbour, colour) || !isFreeOrGiven(neighbour)) continue;
-            let touching = 0;
-            for (const nextNeighbour of geometry.neighbours[neighbour]) if (solution[nextNeighbour] === colour) touching++;
-            options.push({ cell: neighbour, weight: touching === 1 ? 4 : 1 });
-          }
-        }
-        if (options.length === 0) break;
-        const total = options.reduce((sum, option) => sum + option.weight, 0);
-        let remaining = random.nextFloat() * total;
-        let chosen = options[0];
-        for (const option of options) {
-          remaining -= option.weight;
-          if (remaining <= 0) {
-            chosen = option;
-            break;
-          }
-        }
-        solution[chosen.cell] = colour;
-        count++;
-      }
-      if (count < Math.min(targetEach, 4)) return null;
     }
+    const grow = (colour) => {
+      const options = [];
+      for (let i = 0; i < cellCount; i++) {
+        if (solution[i] !== colour) continue;
+        for (const neighbour of geometry.neighbours[i]) {
+          if (!canPlace(neighbour) || !isFreeOrGiven(neighbour)) continue;
+          let touching = 0;
+          let touchingOther = 0;
+          for (const nextNeighbour of geometry.neighbours[neighbour]) {
+            if (solution[nextNeighbour] === colour) touching++;
+            else if (solution[nextNeighbour] !== 0) touchingOther++;
+          }
+          options.push({ cell: neighbour, weight: (touching === 1 ? 4 : 1) * (touchingOther > 0 ? 5 : 1) });
+        }
+      }
+      if (options.length === 0) return false;
+      const total = options.reduce((sum, option) => sum + option.weight, 0);
+      let remaining = random.nextFloat() * total;
+      let chosen = options[0];
+      for (const option of options) {
+        remaining -= option.weight;
+        if (remaining <= 0) {
+          chosen = option;
+          break;
+        }
+      }
+      solution[chosen.cell] = colour;
+      return true;
+    };
+    const counts = new Array(inks + 1).fill(0);
+    for (const value of solution) if (value > 0) counts[value] = counts[value] + 1;
+    const stuck = new Array(inks + 1).fill(false);
+    for (let guard = 0; guard < cellCount * 6 * inks; guard++) {
+      let any = false;
+      for (let colour = 1; colour <= inks; colour++) {
+        if (stuck[colour] || counts[colour] >= targetEach) continue;
+        if (grow(colour)) {
+          counts[colour] = counts[colour] + 1;
+          any = true;
+        } else stuck[colour] = true;
+      }
+      if (!any) break;
+    }
+    for (let colour = 1; colour <= inks; colour++) if (counts[colour] < Math.min(targetEach, 4)) return null;
     return solution;
   }
   function pieceList(size, solution, colour) {
@@ -851,21 +891,24 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       return null;
     }
     const clues = new Array(cellCount).fill(-1);
+    const cluesB = new Array(cellCount).fill(-1);
     for (let i = 0; i < cellCount; i++) {
-      if (solution[i] === 0 && spec.fixed[i] === FREE) clues[i] = groupsAround(geometry, i, (cell) => solution[cell] !== 0);
-    }
-    const fixed = spec.fixed.slice();
-    const shape = { n: size, inks, clues, fixed };
-    for (let colour = 1; colour <= inks; colour++) {
-      if (!fixed.some((fixedValue) => fixedValue === (colour === 1 ? GIVEN_A : GIVEN_B))) {
-        const cells = [...Array(cellCount).keys()].filter((i) => solution[i] === colour);
-        fixed[random.pickOne(cells)] = colour === 1 ? GIVEN_A : GIVEN_B;
+      if (solution[i] !== 0 || spec.fixed[i] !== FREE) continue;
+      if (spec.bottomRow && i >= cellCount - size) continue;
+      if (inks === 1) {
+        clues[i] = runCodeAround(geometry, i, (cell) => solution[cell] !== 0);
+        cluesB[i] = 0;
+      } else {
+        clues[i] = runCodeAround(geometry, i, (cell) => solution[cell] === 1);
+        cluesB[i] = runCodeAround(geometry, i, (cell) => solution[cell] === 2);
       }
     }
+    const fixed = spec.fixed.slice();
+    const shape = { n: size, inks, clues, cluesB, fixed };
     for (let repair = 0; repair < 16; repair++) {
       const solutions = solve(initialState(shape), shape, 2).solutions;
       const alternative = solutions.find((candidate) => candidate.some((value, i) => value !== solution[i]));
-      if (!alternative) break;
+      if (!alternative || !spec.allowGivens) break;
       const cell = alternative.findIndex((value, i) => value !== solution[i] && solution[i] !== 0 && fixed[i] === FREE);
       if (cell < 0) break;
       fixed[cell] = solution[cell] === 1 ? GIVEN_A : GIVEN_B;
@@ -886,11 +929,15 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     };
     for (const item of removable) {
       const keepClue = clues[item.cell];
+      const keepClueB = cluesB[item.cell];
       const keepFixed = fixed[item.cell];
-      if (item.kind === "clue") clues[item.cell] = -1;
-      else fixed[item.cell] = FREE;
+      if (item.kind === "clue") {
+        clues[item.cell] = -1;
+        cluesB[item.cell] = -1;
+      } else fixed[item.cell] = FREE;
       if (!accepts()) {
         clues[item.cell] = keepClue;
+        cluesB[item.cell] = keepClueB;
         fixed[item.cell] = keepFixed;
       }
     }
@@ -898,18 +945,19 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     if (!result.solved) {
       return null;
     }
-    if (!tier.needs(result)) {
+    if (!spec.relaxed && !tier.needs(result)) {
       return null;
     }
     if (!hasUniqueSolution(shape, solution)) return null;
     return {
-      v: 1,
+      v: PUZZLE_FORMAT,
       seed: spec.seed,
       difficulty: spec.difficulty,
       variant: inks === 2 ? "two" : "one",
       n: size,
       inks,
       clues,
+      cluesB,
       fixed,
       solution,
       score: result.score
@@ -921,23 +969,22 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const ribbon = index !== void 0;
     const size = ribbon ? RIBBON_SIZE : SIZES[difficulty];
     const fixed = new Array(size * size).fill(FREE);
+    let bottomRow = null;
     if (ribbon) {
       const boardIndex = Number(index);
-      const layPorts = (row, ports) => {
-        for (let col = 0; col < size; col++) fixed[row * size + col] = ports[col] === 1 ? GIVEN_A : ports[col] === 2 ? GIVEN_B : FIXED_EMPTY;
-      };
-      if (boardIndex > 0) layPorts(0, portRow(seed, boardIndex - 1, inks, size));
-      layPorts(size - 1, portRow(seed, boardIndex, inks, size));
-    }
-    const spec = { difficulty, seed, inks, size, fixed };
-    const seedRandom = new SeededRandom(mixSeed("inkflow", GENERATOR_VERSION, kind ?? "one", difficulty, seed, ribbon ? index : ""));
-    let best = null;
-    for (let attempt = 0; attempt < 400; attempt++) {
-      const puzzle = buildPuzzle(spec, seedRandom.fork());
-      if (puzzle) {
-        best = puzzle;
-        break;
+      if (boardIndex > 0) {
+        const ports = portRow(seed, boardIndex - 1, inks, size);
+        for (let col = 0; col < size; col++) fixed[col] = ports[col] === 1 ? GIVEN_A : ports[col] === 2 ? GIVEN_B : FIXED_EMPTY;
       }
+      bottomRow = portRow(seed, boardIndex, inks, size);
+    }
+    const spec = { difficulty, seed, inks, size, fixed, bottomRow, allowGivens: !ribbon };
+    const version = inks === 2 ? GENERATOR_VERSION : 2;
+    const seedRandom = new SeededRandom(mixSeed("inkflow", version, kind ?? "one", difficulty, seed, ribbon ? index : ""));
+    let best = null;
+    const relaxedAfter = ribbon ? 120 : 400;
+    for (let attempt = 0; attempt < relaxedAfter + 200 && !best; attempt++) {
+      best = buildPuzzle(attempt < relaxedAfter ? spec : { ...spec, relaxed: true }, seedRandom.fork());
     }
     if (!best) throw new Error(`Inkflow: could not make a ${difficulty} puzzle for seed ${seed}`);
     if (ribbon) best.variant = kind ?? "one";

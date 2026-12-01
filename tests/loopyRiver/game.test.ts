@@ -161,6 +161,43 @@ describe('Loopy River hints', () => {
     expect(result.board.edges[off]).toBe(CROSS);
   });
 
+  it('name the problem when a cell has three pipes', () => {
+    const puzzle = generateLoopyPuzzle('medium', 32);
+    const geometry = boardGeometry(puzzle.n);
+    const usableAround = (cell: number): number[] =>
+      (geometry.edgesAround[cell] as number[]).filter((edge) => !puzzle.walls[edge] && !puzzle.blocked[geometry.firstCellOf[edge]!] && !puzzle.blocked[geometry.secondCellOf[edge]!]);
+    const hub = Array.from({ length: geometry.cellCount }, (_, i) => i).find((i) => !puzzle.blocked[i] && usableAround(i).length >= 3)!;
+    const edges = new Array<number>(geometry.edgeCount).fill(BLANK);
+    for (const edge of usableAround(hub).slice(0, 3)) edges[edge] = LINE;
+    const hint = loopyHint(puzzle, { edges })!;
+    expect(hint.tone).toBe('warn');
+    expect(hint.targets).toContain(hub);
+    expect(hint.text).toMatch(/three/);
+    expect(hint.text).toMatch(/exactly two pipes/);
+  });
+
+  it('prefer telling where a pipe goes over where it does not', () => {
+    let pipes = 0;
+    let crosses = 0;
+    for (const seed of [21, 22, 23]) {
+      const puzzle = generateLoopyPuzzle('easy', seed);
+      const first = loopyHint(puzzle, newLoopyBoard(puzzle))!;
+      expect(first.answer?.value, `seed ${seed}`).toBe('ink');
+      expect(first.text).toMatch(/pipe/);
+      let board = newLoopyBoard(puzzle);
+      const base = puzzle.n * puzzle.n;
+      for (let steps = 0; steps < 400 && !isSolved(puzzle, board); steps++) {
+        const answer = loopyHint(puzzle, board)!.answer!;
+        if (answer.value === 'ink') pipes++;
+        else crosses++;
+        const edges = board.edges.slice();
+        edges[answer.cell - base] = answer.value === 'ink' ? LINE : CROSS;
+        board = { edges };
+      }
+    }
+    expect(pipes).toBeGreaterThan(crosses * 3);
+  });
+
   it('reveal always sets one correct edge on a blank board', () => {
     const puzzle = generateLoopyPuzzle('hard', 8);
     const result = loopyReveal(puzzle, newLoopyBoard(puzzle))!;

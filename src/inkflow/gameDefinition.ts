@@ -2,9 +2,13 @@
 import { isDifficulty, type GameDefinition } from '../common/gameKit/gameDefinition';
 import { isIntegerInRange, isPlainObject } from '../common/utils/storage';
 import { generateInkPuzzle } from './engine/generator';
-import { assistDots, inkHint, inkReveal } from './engine/hints';
-import { FIXED_EMPTY, FREE, GIVEN_A, GIVEN_B, INK_A, INK_B, INK_VARIANTS, DOT, BLANK, type InkBoard, type InkPuzzle } from './engine/types';
+import { assistDots, inkHint, inkReveal, withAutoMarks } from './engine/hints';
+import { isClueCode } from './engine/geometry';
+import { AUTO_MARK, FIXED_EMPTY, FREE, GIVEN_A, GIVEN_B, INK_A, INK_B, INK_VARIANTS, DOT, BLANK, PUZZLE_FORMAT, type InkBoard, type InkPuzzle } from './engine/types';
 import { findConflicts, findWrongCells, isSolved, satisfiesRules } from './engine/validate';
+
+/** The settings key of "Auto-X finished numbers". */
+export const SETTING_AUTO_X = 'autoX';
 
 const parseNumberArray = (value: unknown, length: number, min: number, max: number): number[] | null => {
   if (!Array.isArray(value) || value.length !== length) return null;
@@ -13,7 +17,7 @@ const parseNumberArray = (value: unknown, length: number, min: number, max: numb
 };
 
 export function parseInkPuzzle(raw: unknown): InkPuzzle | null {
-  if (!isPlainObject(raw) || raw.v !== 1) return null;
+  if (!isPlainObject(raw) || raw.v !== PUZZLE_FORMAT) return null;
   const size = raw.n;
   if (!isIntegerInRange(size, 4, 10)) return null;
   const cellCount = size * size;
@@ -21,12 +25,19 @@ export function parseInkPuzzle(raw: unknown): InkPuzzle | null {
   const inks = raw.inks;
   if (inks !== 1 && inks !== 2) return null;
   if (raw.variant !== (inks === 2 ? 'two' : 'one')) return null;
-  const clues = parseNumberArray(raw.clues, cellCount, -1, 4);
+  const clues = parseNumberArray(raw.clues, cellCount, -1, 8888);
+  const cluesB = parseNumberArray(raw.cluesB, cellCount, -1, 8888);
   const fixed = parseNumberArray(raw.fixed, cellCount, 0, 3);
   const solution = parseNumberArray(raw.solution, cellCount, 0, inks);
-  if (!clues || !fixed || !solution) return null;
+  if (!clues || !cluesB || !fixed || !solution) return null;
+  for (let i = 0; i < cellCount; i++) {
+    const first = clues[i] as number;
+    const second = cluesB[i] as number;
+    if ((first < 0) !== (second < 0)) return null;
+    if (first >= 0 && (!isClueCode(first) || !isClueCode(second) || (inks === 1 && second !== 0))) return null;
+  }
   const score = typeof raw.score === 'number' && Number.isFinite(raw.score) ? raw.score : 0;
-  const puzzle: InkPuzzle = { v: 1, n: size, inks, seed: raw.seed, difficulty: raw.difficulty, variant: raw.variant as string, clues, fixed, solution, score };
+  const puzzle: InkPuzzle = { v: PUZZLE_FORMAT, n: size, inks, seed: raw.seed, difficulty: raw.difficulty, variant: raw.variant as string, clues, cluesB, fixed, solution, score };
   // the stored solution has to obey the stored rules
   return satisfiesRules(puzzle, solution) ? puzzle : null;
 }
@@ -44,7 +55,7 @@ export function newInkBoard(puzzle: InkPuzzle): InkBoard {
 
 export function parseInkBoard(puzzle: InkPuzzle, raw: unknown): InkBoard | null {
   if (!isPlainObject(raw)) return null;
-  const cells = parseNumberArray(raw.cells, puzzle.n * puzzle.n, 0, 3);
+  const cells = parseNumberArray(raw.cells, puzzle.n * puzzle.n, 0, AUTO_MARK);
   if (!cells) return null;
   const defaults = newInkBoard(puzzle);
   const checked = cells.slice();
@@ -76,18 +87,24 @@ export const inkflowDefinition: GameDefinition<InkPuzzle, InkBoard> = {
   boardsEqual,
   solution: inkSolution,
   isSolved,
-  hasProgress: (puzzle, board) => board.cells.some((value, i) => puzzle.clues[i]! < 0 && puzzle.fixed[i] === FREE && value !== BLANK),
+  hasProgress: (puzzle, board) => board.cells.some((value, i) => puzzle.clues[i]! < 0 && puzzle.fixed[i] === FREE && value !== BLANK && value !== AUTO_MARK),
   conflicts: findConflicts,
   wrongCells: findWrongCells,
   hint: inkHint,
   reveal: inkReveal,
   sizeLabel: (puzzle) => `${puzzle.n}\u00d7${puzzle.n}`,
   cellCount: (puzzle) => puzzle.n * puzzle.n,
+  autoMarks: {
+    setting: SETTING_AUTO_X,
+    name: 'Auto-X finished numbers',
+    description: 'When the ink around a number is complete, cross out the other cells around it. A 0 crosses out its neighbours from the start. Take the ink away and the crosses go too.',
+    apply: withAutoMarks,
+  },
 };
 
-/** What a tap does: blank, then ink (then the second ink), then marked empty, then blank again. */
+/** What a tap does: blank (or an Auto-X), then ink (then the second ink), then marked empty, then blank again. */
 export function nextValue(puzzle: InkPuzzle, current: number): number {
-  if (current === BLANK) return INK_A;
+  if (current === BLANK || current === AUTO_MARK) return INK_A;
   if (current === INK_A) return puzzle.inks === 2 ? INK_B : DOT;
   if (current === INK_B) return DOT;
   return BLANK;

@@ -1,0 +1,506 @@
+/* Inkflow: the board, the ribbon and the gallery */
+
+.ink-frame {
+  background: var(--surface-2);
+}
+.ink-board {
+  --ink-a: #4fc3f7;
+  --ink-b: #ff8a65;
+}
+.ink-board .ink-cell {
+  background-color: var(--surface-2);
+  box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+  container-type: size;
+  overflow: visible;
+}
+.ink-cell::before {
+  z-index: 3;
+}
+.ink-cell::after {
+  z-index: 4;
+}
+.ink-cell.has-clue {
+  background-color: var(--surface);
+}
+.ink-cell .blob {
+  display: none;
+  position: absolute;
+  z-index: 1;
+  background: var(--ink-a);
+  pointer-events: none;
+  transition:
+    inset 0.14s ease,
+    border-radius 0.14s ease,
+    background 0.2s ease;
+  animation: ink-in 0.16s ease both;
+}
+.ink-cell.ink-a .blob {
+  display: block;
+  background: var(--ink-a);
+}
+.ink-cell.ink-b .blob {
+  display: block;
+  background: var(--ink-b);
+}
+.ink-cell.given .blob::after {
+  content: '';
+  position: absolute;
+  inset: 34%;
+  border-radius: 50%;
+  background: var(--bg);
+  opacity: 0.8;
+}
+.ink-cell .clue-num {
+  position: relative;
+  z-index: 2;
+  font-size: 52cqh;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 0.34em;
+  max-width: 92%;
+  text-align: center;
+}
+.ink-cell .clue-num.digits-2 {
+  font-size: 40cqh;
+}
+.ink-cell .clue-num.digits-3 {
+  font-size: 32cqh;
+}
+.ink-cell .clue-num.digits-4,
+.ink-cell .clue-num.digits-5,
+.ink-cell .clue-num.digits-6 {
+  font-size: 27cqh;
+  max-width: 70%;
+}
+.ink-cell .clue-num .run-a {
+  color: color-mix(in srgb, var(--ink-a) 78%, var(--text));
+}
+.ink-cell .clue-num .run-b {
+  color: color-mix(in srgb, var(--ink-b) 78%, var(--text));
+}
+.ink-board.clues-hidden .has-clue .clue-num {
+  width: 46cqh;
+  height: 46cqh;
+  max-width: none;
+  border-radius: 50%;
+  border: 2px solid var(--text-dim);
+  opacity: 0.45;
+}
+.ink-board.clues-hidden .clue-num .run {
+  display: none;
+}
+.ink-cell .auto-x {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  width: 26%;
+  height: 26%;
+  pointer-events: none;
+}
+.ink-cell .auto-x svg {
+  width: 100%;
+  height: 100%;
+  stroke: var(--text-dim);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.5;
+}
+.ink-cell.auto-marked .auto-x {
+  display: block;
+  animation: mark-in 0.16s ease both;
+}
+.ink-cell .dot {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  width: 20%;
+  height: 20%;
+  border-radius: 50%;
+  background: var(--text-dim);
+  opacity: 0.7;
+  pointer-events: none;
+}
+.ink-cell.marked .dot {
+  display: block;
+  animation: mark-in 0.16s ease both;
+}
+.ink-cell.wall .dot {
+  display: block;
+  opacity: 0.35;
+}
+.ink-board.solved .ink-cell .blob {
+  animation: ink-solved 0.7s var(--ease) both;
+}
+@keyframes ink-in {
+  from {
+    transform: scale(0.6);
+    opacity: 0.4;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes ink-solved {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* the ribbon */
+
+/* scrollers span the whole screen width (their content is centred inside), so a scrollbar is never mid-screen */
+.ribbon-setup-scroll,
+.ribbon-scroll {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline-strong) transparent;
+}
+.ribbon-setup-scroll::-webkit-scrollbar,
+.ribbon-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.ribbon-setup-scroll::-webkit-scrollbar-thumb,
+.ribbon-scroll::-webkit-scrollbar-thumb {
+  background: var(--hairline-strong);
+  border-radius: 3px;
+}
+.ribbon-setup-scroll[hidden] {
+  display: none;
+}
+.ribbon-setup {
+  width: 100%;
+  max-width: 520px;
+  min-height: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: safe center;
+  gap: 18px;
+  padding: 4px 22px calc(var(--safe-bottom) + 28px);
+}
+.ribbon-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+.ribbon-hero .ribbon-art {
+  width: min(100%, 260px);
+  height: auto;
+  color: var(--text);
+  display: block;
+}
+.ribbon-hero h1 {
+  margin: 4px 0 0;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.ribbon-hero p {
+  margin: 0;
+  max-width: 34ch;
+  color: var(--text-dim);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.ribbon-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ribbon-section h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.ink-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.ink-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1.5px solid var(--hairline);
+  text-align: left;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+.ink-card:active {
+  transform: scale(0.98);
+}
+.ink-card.chosen {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+.ink-card-art {
+  width: 56px;
+  height: 56px;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  margin-bottom: 4px;
+}
+.ink-card-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.ink-card-title {
+  font-weight: 700;
+  font-size: 15px;
+}
+.ink-card-text {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+.ribbon-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.ribbon-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 6px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+.ribbon-stat-value {
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ribbon-stat-label {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  text-align: center;
+}
+.continue-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-glow);
+  text-align: left;
+}
+.continue-card[hidden] {
+  display: none;
+}
+.continue-card:active {
+  background: var(--surface-2);
+}
+.continue-art {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--accent);
+}
+.continue-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.continue-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.continue-title {
+  font-weight: 800;
+  font-size: 17px;
+}
+.continue-text {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.continue-go {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.continue-go svg {
+  width: 20px;
+  height: 20px;
+}
+.ribbon-setup .stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ribbon-setup .stack > button {
+  width: 100%;
+}
+.ribbon.is-setup .topbar .icon-btn[aria-label='Ribbon options'] {
+  visibility: hidden;
+}
+.ribbon-play {
+  position: relative;
+  max-width: none;
+}
+.ribbon-scroll {
+  position: relative;
+}
+.ribbon-column {
+  position: relative;
+  width: 100%;
+}
+.ribbon-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.ribbon-slot > * {
+  pointer-events: auto;
+}
+/* the boards join into one strip: square corners, no outline, a faint seam where they meet */
+.ribbon-slot .board-frame {
+  border-radius: 0;
+  outline: none;
+  box-shadow: 0 0 0 1px var(--hairline-strong);
+}
+.ribbon-slot.first .board-frame {
+  border-radius: 14px 14px 0 0;
+}
+.ribbon-slot.preview .board-frame {
+  border-radius: 0 0 14px 14px;
+  pointer-events: none;
+  opacity: 0.5;
+  -webkit-mask-image: linear-gradient(to bottom, #000 30%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 30%, transparent 100%);
+}
+.ribbon-slot.first.preview .board-frame {
+  border-radius: 14px;
+}
+.ribbon-slot.live .board-frame {
+  box-shadow:
+    0 0 0 1px var(--hairline-strong),
+    var(--shadow);
+}
+.ribbon-loading,
+.ribbon-failed {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 96px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  font-size: 14px;
+  pointer-events: none;
+}
+.ribbon-failed {
+  flex-direction: column;
+  pointer-events: auto;
+}
+
+/* drawings */
+
+.drawing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 12px;
+}
+.drawing-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  text-align: left;
+}
+.drawing-card:active {
+  background: var(--surface-2);
+}
+.drawing-frame {
+  display: block;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 6px;
+}
+.drawing {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.drawing-tag {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.25;
+}
+.drawing-large {
+  width: min(100%, 300px);
+  margin: 4px auto 6px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.badge-drawing {
+  width: 150px;
+  margin: 0 auto;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.modal .card .badge:has(.badge-drawing) {
+  width: auto;
+  height: auto;
+  background: none;
+  border-radius: 0;
+  display: block;
+}

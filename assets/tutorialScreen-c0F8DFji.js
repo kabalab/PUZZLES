@@ -1,7 +1,7 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { c as createElement, e as createSegmentedControl, k as siteTheme, l as createSwitchRow } from "./index-B_6vTv4Q.js";
+import { h as createElement, I as ICONS, j as createSegmentedControl, u as siteTheme, w as createSwitchRow } from "./index-B733mcnk.js";
 class SeededRandom {
   constructor(seed) {
     __publicField(this, "stateA");
@@ -137,30 +137,6 @@ function hapticTap() {
   } catch {
   }
 }
-const isIntegerInRange = (value, min, max) => typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
-const isPlainObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-const icon = (body) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
-const ICONS = {
-  hint: icon('<path d="M9.2 18h5.6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.7 10.7c.7.6 1.1 1.4 1.1 2.3v.1h5.2V16c0-.9.4-1.7 1.1-2.3A6 6 0 0 0 12 3z"/>'),
-  reveal: icon('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
-  restart: icon('<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4.5V9h4.5"/>'),
-  back: icon('<path d="m14.5 5-7 7 7 7"/>'),
-  menu: icon('<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>'),
-  settings: icon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/>'),
-  stats: icon('<path d="M5.5 20v-8M12 20V4M18.5 20v-5"/>'),
-  close: icon('<path d="m6 6 12 12M18 6 6 18"/>'),
-  grid: icon('<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>'),
-  chevron: icon('<path d="m9.5 5 7 7-7 7"/>'),
-  warn: icon('<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2h.01"/>'),
-  rules: icon(
-    '<path d="M6 4.5h9.5A2.5 2.5 0 0 1 18 7v13.2H8.2A2.2 2.2 0 0 0 6 22.4V4.5z"/><path d="M6 4.5A2.2 2.2 0 0 0 3.8 6.7V19"/><path d="M9.5 9.5h5.5M9.5 13h5.5M9.5 16.5h3.5"/>'
-  ),
-  undo: icon('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
-  redo: icon('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>'),
-  calendar: icon('<rect x="4" y="5.5" width="16" height="14.5" rx="2.6"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4"/>'),
-  check: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
-  ribbon: icon('<path d="M4 8c4-4 6 4 10 0s4-2 6 0M4 16c4-4 6 4 10 0s4-2 6 0"/>')
-};
 function createDailyList(onOpen) {
   const element = createElement("div", { class: "group entries daily-list", role: "list", "aria-label": "Daily puzzles" });
   const rows = /* @__PURE__ */ new Map();
@@ -170,18 +146,18 @@ function createDailyList(onOpen) {
       for (const item of items) {
         let row = rows.get(item.difficulty);
         if (!row) {
-          const icon2 = createElement("span", { class: "ico" });
+          const icon = createElement("span", { class: "ico" });
           const subtitle = createElement("span", { class: "daily-sub" });
           const chip = createElement("span", { class: "chip" });
           const button = createElement(
             "button",
             { type: "button", class: "entry daily-row", role: "listitem", "data-difficulty": item.difficulty, onClick: () => onOpen(item.difficulty) },
-            icon2,
+            icon,
             createElement("span", { class: "name" }, createElement("span", { class: "daily-name" }, item.label), subtitle),
             chip
           );
           element.append(button);
-          row = { button, icon: icon2, subtitle, chip };
+          row = { button, icon, subtitle, chip };
           rows.set(item.difficulty, row);
         }
         row.button.dataset.status = item.status;
@@ -191,6 +167,27 @@ function createDailyList(onOpen) {
         row.subtitle.textContent = item.status === "none" ? item.detail ?? "Not started" : item.status === "playing" ? `In progress · ${elapsedText}` : `Solved in ${elapsedText}${item.noHints ? " · no hints" : ""}`;
         row.chip.textContent = item.status === "none" ? "Play" : item.status === "playing" ? "Resume" : "View";
       }
+    }
+  };
+}
+function createStreakBanner() {
+  const count = createElement("span", { class: "streak-count" }, "0");
+  const label = createElement("span", { class: "streak-label" }, "day streak");
+  const note = createElement("span", { class: "streak-note" });
+  const element = createElement(
+    "div",
+    { class: "streak-banner", role: "status" },
+    createElement("span", { class: "streak-flame", html: ICONS.flame }),
+    createElement("span", { class: "streak-text" }, createElement("span", { class: "streak-main" }, count, label), note)
+  );
+  return {
+    element,
+    update(current, best, solvedToday, total) {
+      count.textContent = String(current);
+      element.classList.toggle("lit", current > 0);
+      const left = total - solvedToday;
+      const todayText = left === 0 ? "Today is done." : `Solve ${left === total ? total === 4 ? "all four" : `all ${total}` : `the other ${left}`} today to ${current > 0 ? "keep it going" : "start one"}.`;
+      note.textContent = best > 0 ? `${todayText} Best: ${best} ${best === 1 ? "day" : "days"}.` : todayText;
     }
   };
 }
@@ -295,18 +292,93 @@ function buildSettingsScreen(options) {
     }
   };
 }
+function createTutorialScreen(options) {
+  let steps = [];
+  let index = 0;
+  let open = false;
+  const player = options.createPlayer(() => refreshTask());
+  const stepLabel = createElement("div", { class: "sub" }, "");
+  const dots = createElement("div", { class: "tutorial-dots", "aria-hidden": "true" });
+  const boardArea = createElement("div", { class: "tutorial-board" }, player.element);
+  const titleText = createElement("h2", null, "");
+  const bodyText = createElement("p", { class: "tutorial-text" }, "");
+  const taskText = createElement("p", { class: "tutorial-task", role: "status", "aria-live": "polite" });
+  const card = createElement("div", { class: "tutorial-card" }, titleText, bodyText, taskText);
+  const backButton = createElement("button", { type: "button", class: "btn-quiet", onClick: () => go(index - 1) }, "Back");
+  const nextButton = createElement("button", { type: "button", class: "btn-primary", onClick: () => index >= steps.length - 1 ? options.close() : go(index + 1) }, "Next");
+  const skipButton = createElement("button", { type: "button", class: "tutorial-skip", onClick: () => options.close() }, "Skip tutorial");
+  const element = createElement(
+    "section",
+    { class: "tutorial", "aria-label": `How to play ${options.gameName}` },
+    createElement(
+      "header",
+      { class: "topbar" },
+      createElement("button", { type: "button", class: "icon-btn", "aria-label": "Close tutorial", html: ICONS.close, onClick: () => options.close() }),
+      createElement("div", { class: "title" }, createElement("div", { class: "level" }, `How to play ${options.gameName}`), stepLabel),
+      skipButton
+    ),
+    createElement("main", { class: "tutorial-main" }, dots, boardArea, card),
+    createElement("nav", { class: "tutorial-nav" }, backButton, nextButton)
+  );
+  const fitBoard = () => {
+    const width = boardArea.clientWidth;
+    const height = boardArea.clientHeight;
+    if (width > 0 && height > 0) player.resize(width, height);
+  };
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(fitBoard).observe(boardArea);
+  function refreshTask() {
+    const step = steps[index];
+    if (!step) return;
+    const done = !!step.task && !!step.stage && player.done(step.stage);
+    taskText.hidden = !step.task;
+    taskText.classList.toggle("done", done);
+    taskText.replaceChildren(createElement("span", { class: "tutorial-task-icon", html: done ? ICONS.check : ICONS.play }), createElement("span", null, done ? step.doneText ?? "Well done!" : step.task ?? ""));
+    nextButton.classList.toggle("ready", done);
+  }
+  function go(to) {
+    if (steps.length === 0) return;
+    index = Math.max(0, Math.min(steps.length - 1, to));
+    const step = steps[index];
+    stepLabel.textContent = `Step ${index + 1} of ${steps.length}`;
+    titleText.textContent = step.title;
+    bodyText.textContent = step.text;
+    boardArea.hidden = !step.stage;
+    element.classList.toggle("text-only", !step.stage);
+    if (step.stage) player.load(step.stage);
+    refreshTask();
+    backButton.disabled = index === 0;
+    nextButton.textContent = index === steps.length - 1 ? "Finish" : "Next";
+    dots.replaceChildren(...steps.map((_, i) => createElement("span", { class: i === index ? "on" : i < index ? "past" : "" })));
+    requestAnimationFrame(() => fitBoard());
+  }
+  return {
+    element,
+    // the tutorial's boards are its own, so nothing in the store changes what it shows
+    update() {
+    },
+    onShow() {
+      if (open) return;
+      open = true;
+      steps = options.steps();
+      options.onOpen?.();
+      go(0);
+    },
+    onHide() {
+      open = false;
+    }
+  };
+}
 export {
-  ICONS as I,
   SeededRandom as S,
-  isIntegerInRange as a,
-  Stopwatch as b,
-  createDailyList as c,
+  Stopwatch as a,
+  createDailyList as b,
+  createStreakBanner as c,
   createPickerRow as d,
   buildSettingsScreen as e,
   formatDuration as f,
   createToggleRow as g,
   hapticTap as h,
-  isPlainObject as i,
+  createTutorialScreen as i,
   randomSeed as r,
   webStorage as w
 };

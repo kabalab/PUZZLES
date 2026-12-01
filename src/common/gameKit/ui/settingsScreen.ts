@@ -19,12 +19,11 @@ export function createSettingsScreen<TPuzzle extends PuzzleBase, TBoard>(context
       ),
     ],
   });
-  if (ui.assist) {
-    groups.push({
-      label: 'Playing',
-      rows: [createToggleRow(ui.assist.name, ui.assist.description, () => store.settings.autoAssist, (on) => store.setFlag('autoAssist', on))],
-    });
-  }
+  const playing = [];
+  if (ui.assist) playing.push(createToggleRow(ui.assist.name, ui.assist.description, () => store.settings.autoAssist, (on) => store.setFlag('autoAssist', on)));
+  const autoMarks = ui.definition.autoMarks;
+  if (autoMarks) playing.push(createToggleRow(autoMarks.name, autoMarks.description, () => store.autoMarksOn(), (on) => store.setSetting(autoMarks.setting, on)));
+  if (playing.length > 0) groups.push({ label: 'Playing', rows: playing });
   const screen = buildSettingsScreen({
     gameName: ui.definition.name,
     groups,

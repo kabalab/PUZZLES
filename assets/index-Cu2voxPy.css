@@ -882,6 +882,55 @@ img.king-img {
   flex-direction: column;
   gap: 10px;
 }
+/* a finished puzzle stays in view: the card sits at the bottom, over the buttons */
+.modal.docked {
+  place-items: end center;
+  padding: 16px 16px calc(var(--safe-bottom, 0px) + 16px);
+  background: linear-gradient(to top, var(--scrim) 0%, transparent 55%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.modal.docked .card {
+  padding: 18px 20px 16px;
+  animation: card-up 0.42s var(--ease) both;
+}
+.modal.docked .card h2 {
+  font-size: 21px;
+}
+.modal.docked .card .sub {
+  margin: 4px 0 12px;
+}
+.modal.docked .card .stack {
+  flex-direction: row;
+}
+.modal.docked .card .stack > button {
+  flex: 1;
+}
+.streak-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: -6px 0 12px;
+  color: var(--streak, #ff9f43);
+  font-weight: 700;
+  font-size: 15px;
+}
+.streak-line .icon {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+@keyframes card-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
 
 /* ----------------------------------------------------- settings and stats */
 
@@ -1331,9 +1380,32 @@ img.king-img {
 
 /* ------------------------------------------------------- kit games (shared) */
 
+/* scrollers fill the screen width and centre their content with padding, so the scrollbar sits at the edge */
 .home-main {
   overflow-y: auto;
   justify-content: safe center;
+  max-width: none;
+  padding-left: max(24px, calc((100% - var(--home-width, 472px)) / 2));
+  padding-right: max(24px, calc((100% - var(--home-width, 472px)) / 2));
+}
+.page {
+  max-width: none;
+  padding-left: max(20px, calc((100% - 600px) / 2));
+  padding-right: max(20px, calc((100% - 600px) / 2));
+}
+.home-main,
+.page {
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline-strong) transparent;
+}
+.home-main::-webkit-scrollbar,
+.page::-webkit-scrollbar {
+  width: 6px;
+}
+.home-main::-webkit-scrollbar-thumb,
+.page::-webkit-scrollbar-thumb {
+  background: var(--hairline-strong);
+  border-radius: 3px;
 }
 .logo .logo-tile {
   width: 64px;
@@ -1361,8 +1433,11 @@ img.king-img {
 .stat-table.wide .num {
   text-align: right;
 }
-.daily-variant {
-  margin: 14px 0 4px;
+.page .daily-set {
+  margin: 22px 4px 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-dim);
 }
 .page .daily-date {
   margin: 4px 0 14px;
@@ -1531,8 +1606,13 @@ img.king-img {
   color: var(--text-dim);
   line-height: 1.3;
 }
-.hub-badge {
+.hub-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-top: 6px;
+}
+.hub-badge {
   font-variant-numeric: tabular-nums;
 }
 .hub-badge[data-state='some'] {
@@ -1567,6 +1647,83 @@ img.king-img {
 }
 .entry-feature {
   border-color: var(--accent-glow);
+}
+
+/* ---------------------------------------------------------------- daily streaks */
+
+.chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chip-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.chip-streak .icon {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.chip-streak.lit {
+  background: color-mix(in srgb, var(--streak, #ff9f43) 22%, transparent);
+  color: var(--streak, #ff9f43);
+}
+.streak-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+.streak-flame {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--text-dim);
+}
+.streak-flame .icon {
+  width: 28px;
+  height: 28px;
+}
+.streak-banner.lit .streak-flame {
+  background: color-mix(in srgb, var(--streak, #ff9f43) 20%, transparent);
+  color: var(--streak, #ff9f43);
+}
+.streak-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.streak-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.streak-count {
+  font-size: 26px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.streak-label {
+  font-size: 15px;
+  font-weight: 650;
+}
+.streak-note {
+  font-size: 13px;
+  color: var(--text-dim);
+  line-height: 1.35;
 }
 .daily-date {
   margin: -14px 4px 18px;

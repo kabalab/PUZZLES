@@ -7,11 +7,12 @@
  * The rules of the game:
  *   1. The ink of one colour forms one single shape (cells joined along their sides).
  *   2. Ink never fills a whole 2 x 2 block.
- *   3. Two inks never touch along a side.
- *   4. A number says how many separate groups of ink there are among the eight cells around it.
+ *   3. (Two inks may touch freely: there is no rule against it.)
+ *   4. A number lists the lengths of the runs of ink among the eight cells around it ("3 1": a run
+ *      of three and a single). With two inks each ink has its own number; no number means none.
  *   5. Numbered cells are never inked.
  */
-import { boardGeometry, RUNS, type Geometry } from './geometry';
+import { boardGeometry, MASKS_BY_CODE, type Geometry } from './geometry';
 import { FIXED_EMPTY, GIVEN_A, GIVEN_B, type InkPuzzle } from './types';
 
 export const EMPTY_BIT = 1;
@@ -19,7 +20,7 @@ export const INK_A_BIT = 2;
 export const INK_B_BIT = 4;
 export const ANY_INK_BITS = INK_A_BIT | INK_B_BIT;
 
-export type RuleName = 'block' | 'clue' | 'adjacent' | 'link' | 'pair' | 'probe' | 'given';
+export type RuleName = 'block' | 'clue' | 'link' | 'pair' | 'probe' | 'given';
 
 export interface Failure {
   rule: RuleName;
@@ -42,6 +43,7 @@ export interface PuzzleShape {
   n: number;
   inks: 1 | 2;
   clues: ArrayLike<number>;
+  cluesB: ArrayLike<number>;
 }
 
 export class State {
@@ -81,7 +83,7 @@ export class State {
 }
 
 /** The state at the start of a puzzle: numbers are empty, given inks are inked, the rest is open. */
-export function initialState(puzzle: Pick<InkPuzzle, 'n' | 'inks' | 'clues' | 'fixed'>): State {
+export function initialState(puzzle: Pick<InkPuzzle, 'n' | 'inks' | 'clues' | 'cluesB' | 'fixed'>): State {
   const cellCount = puzzle.n * puzzle.n;
   const domains = new Uint8Array(cellCount);
   const openDomain = puzzle.inks === 2 ? EMPTY_BIT | ANY_INK_BITS : EMPTY_BIT | INK_A_BIT;
@@ -142,64 +144,70 @@ export const ruleBlock: Rule = (state, emit) => {
   return changed;
 };
 
-/** Rule 3: ink A never touches ink B. */
-export const ruleAdjacent: Rule = (state, emit) => {
-  if (state.shape.inks !== 2) return false;
-  let changed = false;
-  for (let cell = 0; cell < state.domains.length; cell++) {
-    const domain = state.domains[cell] as number;
-    if (domain !== INK_A_BIT && domain !== INK_B_BIT) continue;
-    const otherInk = domain === INK_A_BIT ? INK_B_BIT : INK_A_BIT;
-    for (const neighbour of state.geometry.neighbours[cell] as number[]) {
-      if (((state.domains[neighbour] as number) & otherInk) === 0) continue;
-      if (narrow(state, neighbour, ~otherInk & 7, 'adjacent', [cell], emit)) changed = true;
-      if (state.failure) return true;
+/** One way the ring around a number can be filled: the positions of ink A and of ink B. */
+export interface RingOption {
+  a: number;
+  b: number;
+}
+
+/**
+ * Every way the ring around `clueCell` can be filled that shows its number (for each ink) and
+ * fits what each ring cell can still be. With two inks the two colours may sit side by side.
+ */
+export function clueOptions(shape: PuzzleShape, geometry: Geometry, clueCell: number, domainOf: (cell: number) => number): RingOption[] {
+  const ring = geometry.ring[clueCell] as number[];
+  let allowA = 0;
+  let allowB = 0;
+  let allowEmpty = 0;
+  for (let position = 0; position < 8; position++) {
+    const cell = ring[position] as number;
+    const bit = 1 << position;
+    if (cell < 0) {
+      allowEmpty |= bit;
+      continue;
+    }
+    const domain = domainOf(cell);
+    if (domain & INK_A_BIT) allowA |= bit;
+    if (domain & INK_B_BIT) allowB |= bit;
+    if (domain & EMPTY_BIT) allowEmpty |= bit;
+  }
+  const masksA = MASKS_BY_CODE.get(shape.clues[clueCell] as number) ?? [];
+  const masksB = shape.inks === 2 ? (MASKS_BY_CODE.get(shape.cluesB[clueCell] as number) ?? []) : [0];
+  const options: RingOption[] = [];
+  for (const a of masksA) {
+    if (a & ~allowA) continue;
+    for (const b of masksB) {
+      if (b & ~allowB || a & b) continue;
+      if (~(a | b) & 0xff & ~allowEmpty) continue;
+      options.push({ a, b });
     }
   }
-  return changed;
-};
+  return options;
+}
+
+/** What a ring position holds in an option, as a domain bit. */
+const optionBit = (option: RingOption, position: number): number =>
+  (option.a >> position) & 1 ? INK_A_BIT : (option.b >> position) & 1 ? INK_B_BIT : EMPTY_BIT;
 
 /** Rule 4 looked at one number at a time. */
 export const ruleClue: Rule = (state, emit) => {
   let changed = false;
   const { geometry } = state;
-  const openPositions: number[] = [];
+  const domainOf = (cell: number): number => state.domains[cell] as number;
   for (let i = 0; i < state.domains.length; i++) {
-    const clueValue = state.shape.clues[i] as number;
-    if (clueValue < 0) continue;
+    if ((state.shape.clues[i] as number) < 0) continue;
     const ring = geometry.ring[i] as number[];
-    let inkedMask = 0;
-    openPositions.length = 0;
-    for (let position = 0; position < 8; position++) {
-      const cell = ring[position] as number;
-      if (cell < 0) continue;
-      const domain = state.domains[cell] as number;
-      if (isSureInk(domain)) inkedMask |= 1 << position;
-      else if (mayBeInk(domain)) openPositions.push(position);
-    }
-    const openCount = openPositions.length;
-    let canFill = 0;
-    let canEmpty = 0;
-    let anyFits = false;
-    for (let subset = 0; subset < 1 << openCount; subset++) {
-      let mask = inkedMask;
-      for (let j = 0; j < openCount; j++) if ((subset >> j) & 1) mask |= 1 << (openPositions[j] as number);
-      if ((RUNS[mask] as number) !== clueValue) continue;
-      anyFits = true;
-      canFill |= subset;
-      canEmpty |= ~subset & ((1 << openCount) - 1);
-    }
-    if (!anyFits) {
+    const options = clueOptions(state.shape, geometry, i, domainOf);
+    if (options.length === 0) {
       state.failure = { rule: 'clue', cells: [i] };
       return true;
     }
-    for (let j = 0; j < openCount; j++) {
-      const cell = ring[openPositions[j] as number] as number;
-      if (((canFill >> j) & 1) === 0) {
-        if (narrow(state, cell, EMPTY_BIT, 'clue', [i], emit)) changed = true;
-      } else if (((canEmpty >> j) & 1) === 0) {
-        if (narrow(state, cell, ANY_INK_BITS, 'clue', [i], emit)) changed = true;
-      }
+    for (let position = 0; position < 8; position++) {
+      const cell = ring[position] as number;
+      if (cell < 0) continue;
+      let allowed = 0;
+      for (const option of options) allowed |= optionBit(option, position);
+      if (narrow(state, cell, allowed, 'clue', [i], emit)) changed = true;
       if (state.failure) return true;
     }
   }
@@ -285,18 +293,18 @@ function isDescendant(cell: number, ancestor: number, parent: Int32Array): boole
   return false;
 }
 
-/** A number's ring of eight cells, as seen while two numbers are read together. */
-interface RingInfo {
-  /** Per ring position: which bit of the shared open cells it is, or -1 when the cell is not open. */
-  openBitAt: number[];
-  /** The ring positions that are already ink, as a bit mask. */
-  inkedMask: number;
-}
+/** The largest number of combined ways of filling two rings that the pair rule looks through. */
+const PAIR_COMBINATION_LIMIT = 6000;
 
-/** Rule 4 looked at two nearby numbers together (with the 2 x 2 rule inside the cells they share). */
+/**
+ * Rule 4 looked at two nearby numbers together: only the ways of filling both rings that agree on
+ * the cells they share, never fill a 2 x 2 block are kept.
+ */
 export const rulePair: Rule = (state, emit) => {
   let changed = false;
   const { geometry } = state;
+  const size = geometry.size;
+  const domainOf = (cell: number): number => state.domains[cell] as number;
   const clueCells: number[] = [];
   for (let i = 0; i < state.domains.length; i++) if ((state.shape.clues[i] as number) >= 0) clueCells.push(i);
   for (let firstIndex = 0; firstIndex < clueCells.length; firstIndex++) {
@@ -304,95 +312,103 @@ export const rulePair: Rule = (state, emit) => {
     const firstRing = geometry.ring[firstClue] as number[];
     for (let secondIndex = firstIndex + 1; secondIndex < clueCells.length; secondIndex++) {
       const secondClue = clueCells[secondIndex] as number;
+      if (Math.abs(((firstClue / size) | 0) - ((secondClue / size) | 0)) > 2 || Math.abs((firstClue % size) - (secondClue % size)) > 2) continue;
       const secondRing = geometry.ring[secondClue] as number[];
-      if (Math.abs(((firstClue / geometry.size) | 0) - ((secondClue / geometry.size) | 0)) > 2 || Math.abs((firstClue % geometry.size) - (secondClue % geometry.size)) > 2) continue;
-      // cells that are still open in either ring
-      const openCells: number[] = [];
-      let overlaps = false;
-      for (const cell of firstRing) {
-        if (cell >= 0 && mayBeInk(state.domains[cell] as number) && !isSureInk(state.domains[cell] as number) && !openCells.includes(cell)) openCells.push(cell);
+      // the cells of both rings, and where each ring position is among them
+      const unionCells: number[] = [];
+      const indexOf = (cell: number): number => {
+        let index = unionCells.indexOf(cell);
+        if (index < 0) index = unionCells.push(cell) - 1;
+        return index;
+      };
+      const firstAt = firstRing.map((cell) => (cell < 0 ? -1 : indexOf(cell)));
+      const secondAt = secondRing.map((cell) => (cell < 0 ? -1 : indexOf(cell)));
+      const sharedPositions: [number, number][] = [];
+      for (let position = 0; position < 8; position++) {
+        const index = secondAt[position] as number;
+        if (index < 0) continue;
+        const firstPosition = firstAt.indexOf(index);
+        if (firstPosition >= 0) sharedPositions.push([firstPosition, position]);
       }
-      for (const cell of secondRing) {
-        if (cell >= 0 && mayBeInk(state.domains[cell] as number) && !isSureInk(state.domains[cell] as number)) {
-          if (openCells.includes(cell)) overlaps = true;
-          else openCells.push(cell);
-        }
+      if (sharedPositions.length === 0) continue;
+      // nothing to learn when every shared cell is settled already
+      if (sharedPositions.every(([firstPosition]) => isSingle(domainOf(firstRing[firstPosition] as number)))) continue;
+      const firstOptions = clueOptions(state.shape, geometry, firstClue, domainOf);
+      const secondOptions = clueOptions(state.shape, geometry, secondClue, domainOf);
+      if (firstOptions.length === 0 || secondOptions.length === 0) {
+        state.failure = { rule: 'pair', cells: [firstClue, secondClue] };
+        return true;
       }
-      if (!overlaps || openCells.length > 12) continue;
-      const openCount = openCells.length;
-      const openIndexOf = new Map<number, number>();
-      openCells.forEach((cell, j) => openIndexOf.set(cell, j));
-      // blocks fully inside (known ink or open) cells: used to throw out assignments
-      const candidateBlocks: { open: number[]; fixedInk: boolean }[] = [];
+      if (firstOptions.length < 2 && secondOptions.length < 2) continue;
+      if (firstOptions.length * secondOptions.length > PAIR_COMBINATION_LIMIT * 8) continue;
+      // second-ring options, grouped by what they put on the shared cells
+      const sharedKey = (option: RingOption, positionOf: (pair: [number, number]) => number): number => {
+        let key = 0;
+        for (const pair of sharedPositions) key = key * 8 + optionBit(option, positionOf(pair));
+        return key;
+      };
+      const byKey = new Map<number, RingOption[]>();
+      for (const option of secondOptions) {
+        const key = sharedKey(option, (pair) => pair[1]);
+        let list = byKey.get(key);
+        if (!list) byKey.set(key, (list = []));
+        list.push(option);
+      }
+      // 2 x 2 blocks lying inside the two rings and cells already inked
+      const unionCount = unionCells.length;
+      const blocks: number[][] = [];
       const seenBlocks = new Set<number>();
-      for (const cell of openCells) {
+      for (const cell of unionCells) {
         for (const blockId of geometry.blocksOf[cell] as number[]) {
           if (seenBlocks.has(blockId)) continue;
           seenBlocks.add(blockId);
-          const cells = geometry.blocks[blockId] as number[];
-          let fullyCovered = true;
-          const openBits: number[] = [];
-          for (const blockCell of cells) {
-            const domain = state.domains[blockCell] as number;
-            if (openIndexOf.has(blockCell)) openBits.push(openIndexOf.get(blockCell) as number);
-            else if (!isSureInk(domain)) fullyCovered = false;
+          const indices: number[] = [];
+          let possible = true;
+          for (const blockCell of geometry.blocks[blockId] as number[]) {
+            const index = unionCells.indexOf(blockCell);
+            if (index >= 0) indices.push(index);
+            else if (!isSureInk(domainOf(blockCell))) possible = false;
           }
-          if (fullyCovered) candidateBlocks.push({ open: openBits, fixedInk: true });
+          if (possible) blocks.push(indices);
         }
       }
-      const firstClueValue = state.shape.clues[firstClue] as number;
-      const secondClueValue = state.shape.clues[secondClue] as number;
-      const describeRing = (ring: number[]): RingInfo => {
-        const openBitAt: number[] = [];
-        let inkedMask = 0;
-        for (let position = 0; position < 8; position++) {
-          const cell = ring[position] as number;
-          const bit = cell < 0 ? undefined : openIndexOf.get(cell);
-          openBitAt.push(bit === undefined ? -1 : bit);
-          if (cell >= 0 && bit === undefined && isSureInk(state.domains[cell] as number)) inkedMask |= 1 << position;
-        }
-        return { openBitAt, inkedMask };
-      };
-      const firstRingInfo = describeRing(firstRing);
-      const secondRingInfo = describeRing(secondRing);
-      const maskOf = (ringInfo: RingInfo, subset: number): number => {
-        let mask = ringInfo.inkedMask;
-        for (let position = 0; position < 8; position++) {
-          const bit = ringInfo.openBitAt[position] as number;
-          if (bit >= 0 && ((subset >> bit) & 1) === 1) mask |= 1 << position;
-        }
-        return mask;
-      };
-      let canFill = 0;
-      let canEmpty = 0;
+      const values = new Uint8Array(unionCount);
+      const allowed = new Uint8Array(unionCount);
       let anyFits = false;
-      for (let subset = 0; subset < 1 << openCount; subset++) {
-        let coversBlock = false;
-        for (const block of candidateBlocks) {
-          let allInked = true;
-          for (const j of block.open) if (((subset >> j) & 1) === 0) allInked = false;
-          if (allInked) {
-            coversBlock = true;
-            break;
+      let combinations = 0;
+      for (const firstOption of firstOptions) {
+        const matches = byKey.get(sharedKey(firstOption, (pair) => pair[0]));
+        if (!matches) continue;
+        for (const secondOption of matches) {
+          if (++combinations > PAIR_COMBINATION_LIMIT) break;
+          values.fill(0);
+          for (let position = 0; position < 8; position++) {
+            const firstIndexAt = firstAt[position] as number;
+            if (firstIndexAt >= 0) values[firstIndexAt] = optionBit(firstOption, position);
+            const secondIndexAt = secondAt[position] as number;
+            if (secondIndexAt >= 0) values[secondIndexAt] = optionBit(secondOption, position);
           }
+          let fits = true;
+          for (const block of blocks) {
+            if (block.every((index) => (values[index] as number) !== EMPTY_BIT)) {
+              fits = false;
+              break;
+            }
+          }
+          if (!fits) continue;
+          anyFits = true;
+          for (let index = 0; index < unionCount; index++) allowed[index] = (allowed[index] as number) | (values[index] as number);
         }
-        if (coversBlock) continue;
-        if ((RUNS[maskOf(firstRingInfo, subset)] as number) !== firstClueValue || (RUNS[maskOf(secondRingInfo, subset)] as number) !== secondClueValue) continue;
-        anyFits = true;
-        canFill |= subset;
-        canEmpty |= ~subset & ((1 << openCount) - 1);
+        if (combinations > PAIR_COMBINATION_LIMIT) break;
       }
+      // too many ways to look through: say nothing rather than something unproven
+      if (combinations > PAIR_COMBINATION_LIMIT) continue;
       if (!anyFits) {
         state.failure = { rule: 'pair', cells: [firstClue, secondClue] };
         return true;
       }
-      for (let j = 0; j < openCount; j++) {
-        const cell = openCells[j] as number;
-        if (((canFill >> j) & 1) === 0) {
-          if (narrow(state, cell, EMPTY_BIT, 'pair', [firstClue, secondClue], emit)) changed = true;
-        } else if (((canEmpty >> j) & 1) === 0) {
-          if (narrow(state, cell, ANY_INK_BITS, 'pair', [firstClue, secondClue], emit)) changed = true;
-        }
+      for (let index = 0; index < unionCount; index++) {
+        if (narrow(state, unionCells[index] as number, allowed[index] as number, 'pair', [firstClue, secondClue], emit)) changed = true;
         if (state.failure) return true;
       }
     }
@@ -400,9 +416,11 @@ export const rulePair: Rule = (state, emit) => {
   return changed;
 };
 
+const isSingle = (domain: number): boolean => domain === EMPTY_BIT || domain === INK_A_BIT || domain === INK_B_BIT;
+
 /** The cheap rules, in the order they are tried. */
-export const BASIC_RULES: readonly Rule[] = [ruleBlock, ruleAdjacent, ruleClue, ruleLink];
-export const RULES_WITH_PAIR: readonly Rule[] = [ruleBlock, ruleAdjacent, ruleClue, ruleLink, rulePair];
+export const BASIC_RULES: readonly Rule[] = [ruleBlock, ruleClue, ruleLink];
+export const RULES_WITH_PAIR: readonly Rule[] = [ruleBlock, ruleClue, ruleLink, rulePair];
 
 /** Apply rules until nothing changes. Returns false if a contradiction was found (see `s.fail`). */
 export function propagate(state: State, rules: readonly Rule[] = BASIC_RULES): boolean {

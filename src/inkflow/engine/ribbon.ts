@@ -7,8 +7,8 @@
  *
  * The links are kept simple on purpose, so that a puzzle always exists between any two of them:
  *   one ink   a run of one or two inked cells
- *   two inks  one cell of each ink, the first ink always on one side of the board and the second
- *             on the other with an empty column between, so the two shapes never need to cross
+ *   two inks  a run of one or two cells of each ink, the first ink always on one side of the other
+ *             (so the two shapes never need to cross) but otherwise anywhere, with at least an empty column between them
  */
 import { mixSeed } from '../../common/utils/hash';
 import { SeededRandom } from '../../common/utils/random';
@@ -23,12 +23,21 @@ export function portRow(ribbonSeed: number, boardIndex: number, inks: 1 | 2, siz
     for (let col = start; col < start + runLength; col++) row[col] = 1;
     return row;
   }
-  // which side ink A lives on is fixed for the whole ribbon
+  // Which ink is on the left is fixed for the whole ribbon (two shapes that run from the top of a
+  // board to its bottom cannot swap sides inside it). Within that, the two strands can sit
+  // anywhere, even right beside each other, so they wander and wind round each other.
   const mirrored = new SeededRandom(mixSeed('ribbon-side', ribbonSeed)).chance(0.5);
-  const half = Math.floor((size - 1) / 2);
-  const inkAColumn = random.nextInt(half); // 0 .. half-1: leaves the middle column free
-  const inkBColumn = size - 1 - random.nextInt(half);
-  row[mirrored ? size - 1 - inkAColumn : inkAColumn] = 1;
-  row[mirrored ? size - 1 - inkBColumn : inkBColumn] = 2;
+  // (there is always an empty cell between them in the shared row: two single cells side by side
+  // there could only both reach the board through the cells next to them, which would make a block)
+  const left = random.nextInt(size - 2); // 0 .. size-3
+  const right = left + 2 + random.nextInt(size - 2 - left); // left+2 .. size-1
+  // each strand is sometimes two cells wide, as long as it keeps off the other strand
+  const leftWide = left + 2 < right && random.chance(0.3);
+  const rightWide = right + 1 < size && random.chance(0.3);
+  const columnsOf = (first: number, wide: boolean): number[] => (wide ? [first, first + 1] : [first]);
+  const leftColumns = columnsOf(left, leftWide);
+  const rightColumns = columnsOf(right, rightWide);
+  for (const col of leftColumns) row[mirrored ? size - 1 - col : col] = 1;
+  for (const col of rightColumns) row[mirrored ? size - 1 - col : col] = 2;
   return row;
 }

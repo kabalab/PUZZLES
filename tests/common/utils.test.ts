@@ -4,6 +4,34 @@ import { hashString, mixSeed } from '../../src/common/utils/hash';
 import { SeededRandom } from '../../src/common/utils/random';
 import { formatDuration, Stopwatch } from '../../src/common/utils/stopwatch';
 import { routeFromHash } from '../../src/common/hub/router';
+import { emptyStreak, liveStreak, parseStreak, recordFullDay } from '../../src/common/utils/streak';
+
+describe('daily streaks', () => {
+  it('grows by one for each full day in a row, only on the day itself', () => {
+    const streak = emptyStreak();
+    expect(recordFullDay(streak, '2026-11-27', '2026-11-27')).toBe(true);
+    expect(recordFullDay(streak, '2026-11-27', '2026-11-27')).toBe(false);
+    expect(recordFullDay(streak, '2026-11-28', '2026-11-28')).toBe(true);
+    expect(streak).toEqual({ current: 2, best: 2, lastDate: '2026-11-28' });
+    // finishing an old day's set later does not count
+    expect(recordFullDay(streak, '2026-11-26', '2026-11-29')).toBe(false);
+  });
+
+  it('stays alive through the next day and ends after a missed one, keeping the best', () => {
+    const streak = { current: 3, best: 3, lastDate: '2026-11-28' };
+    expect(liveStreak(streak, '2026-11-28')).toBe(3);
+    expect(liveStreak(streak, '2026-11-29')).toBe(3);
+    expect(liveStreak(streak, '2026-11-30')).toBe(0);
+    recordFullDay(streak, '2026-11-30', '2026-11-30');
+    expect(streak).toEqual({ current: 1, best: 3, lastDate: '2026-11-30' });
+  });
+
+  it('reads a damaged record as no streak', () => {
+    expect(parseStreak(undefined)).toEqual(emptyStreak());
+    expect(parseStreak({ current: -4, best: 'x', lastDate: 'soon' })).toEqual(emptyStreak());
+    expect(parseStreak({ current: 5, best: 2, lastDate: '2026-11-28' })).toEqual({ current: 5, best: 5, lastDate: '2026-11-28' });
+  });
+});
 
 describe('hash and seeds', () => {
   it('hash32 is stable and spreads small changes', () => {

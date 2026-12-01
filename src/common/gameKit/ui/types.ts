@@ -3,6 +3,7 @@ import type { SettingsGroup } from '../../ui/settingsLayout';
 import type { BoardHost, BoardView, GameDefinition, PuzzleBase } from '../gameDefinition';
 import type { Session } from '../session';
 import type { GameStore, PuzzleSource } from '../gameStore';
+import type { KitTutorialStep } from './tutorialScreen';
 
 export interface Screen {
   element: HTMLElement;
@@ -46,6 +47,8 @@ export interface GameUi<TPuzzle extends PuzzleBase, TBoard> {
   /** The picture on the Home tile (inline SVG). */
   logo: string;
   rules: { title: string; body: string }[];
+  /** The hands-on tutorial, step by step. It opens by itself on a first visit. */
+  tutorial?(): KitTutorialStep<TPuzzle, TBoard>[];
   createBoardView(host: BoardHost<TPuzzle, TBoard>): BoardView<TPuzzle, TBoard>;
   /** Wording of the three hint switches and the assist switch. */
   assist: { name: string; description: string } | null;

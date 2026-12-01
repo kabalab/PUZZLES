@@ -142,6 +142,23 @@ describe('Fields hints', () => {
     expect(result.board.cells[bad]).toBe(solution.cells[bad]);
   });
 
+  it('say what is wrong when a field breaks a rule', () => {
+    const puzzle = generateFieldsPuzzle('easy', 33);
+    // everything light: one huge field holding every light number
+    const cells = puzzle.given.map((givenColour) => (givenColour !== 0 ? givenColour : LIGHT));
+    const hint = fieldsHint(puzzle, { cells })!;
+    expect(hint.tone).toBe('warn');
+    expect(hint.text).toMatch(/exactly one number|exactly as big as its number|needs a number/);
+    expect(hint.text).toMatch(/row \d+, column \d+|shut in/);
+  });
+
+  it('explain the rule behind each step, not only the move', () => {
+    const puzzle = generateFieldsPuzzle('medium', 34);
+    const hint = fieldsHint(puzzle, newFieldsBoard(puzzle))!;
+    expect(hint.tone).toBe('info');
+    expect(hint.text.split('. ').length).toBeGreaterThanOrEqual(2);
+  });
+
   it('reveal always puts a correct colour on a blank cell', () => {
     const puzzle = generateFieldsPuzzle('hard', 8);
     const result = fieldsReveal(puzzle, newFieldsBoard(puzzle))!;

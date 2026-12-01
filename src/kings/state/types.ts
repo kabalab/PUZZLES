@@ -1,5 +1,6 @@
 import type { DailyEntry } from '../../common/utils/daily';
 import type { Theme } from '../../common/ui/theme';
+import { emptyStreak, type Streak } from '../../common/utils/streak';
 import { DIFFICULTIES, type Difficulty, type Puzzle } from '../engine/types';
 
 export type { Theme };
@@ -107,6 +108,10 @@ export interface AppData {
   dailies: Record<string, DailyRecord>;
   /** Hashes of recent puzzle layouts, so the generator avoids repeating them. */
   recent: string[];
+  /** Days in a row with all four dailies solved. */
+  streak: Streak;
+  /** The tutorial has been opened once (it opens by itself on a first visit). */
+  tutorialSeen: boolean;
 }
 
 export const SCHEMA_VERSION = 4 as const;
@@ -149,5 +154,7 @@ export function defaultData(): AppData {
     game: null,
     dailies: {},
     recent: [],
+    streak: emptyStreak(),
+    tutorialSeen: false,
   };
 }

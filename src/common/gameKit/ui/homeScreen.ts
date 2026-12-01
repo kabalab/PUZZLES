@@ -1,7 +1,6 @@
 import { createSegmentedControl } from '../../ui/components';
 import { capitalize, createElement } from '../../ui/dom';
 import { ICONS } from '../../ui/icons';
-import { DAILY_DIFFICULTIES } from '../../utils/daily';
 import { formatDuration } from '../../utils/stopwatch';
 import { DIFFICULTIES, type Difficulty, type PuzzleBase } from '../gameDefinition';
 import type { ScreenContext, Screen } from './types';
@@ -45,8 +44,11 @@ export function createHomeScreen<TPuzzle extends PuzzleBase, TBoard>(context: Sc
   statCard.style.setProperty('--cols', '3');
 
   const dailyChip = createElement('span', { class: 'chip chip-accent', 'data-stat': 'daily-done' }, '0/4');
-  const dailyButton = entryButton('Daily puzzles', ICONS.calendar, () => context.navigate('daily'), dailyChip, true);
+  const streakCount = createElement('span', { 'data-stat': 'streak' }, '0');
+  const streakChip = createElement('span', { class: 'chip chip-streak', title: 'Daily streak: days in a row with every daily solved' }, createElement('span', { html: ICONS.flame }), streakCount);
+  const dailyButton = entryButton('Daily puzzles', ICONS.calendar, () => context.navigate('daily'), createElement('span', { class: 'chips' }, streakChip, dailyChip), true);
   const rulesButton = entryButton('How to play', ICONS.rules, () => context.navigate('rules'));
+  const tutorialButton = ui.tutorial ? entryButton('Tutorial', ICONS.tutorial, () => context.navigate('tutorial')) : null;
 
   playButton.addEventListener('click', async () => {
     if (store.loading) return;
@@ -98,7 +100,7 @@ export function createHomeScreen<TPuzzle extends PuzzleBase, TBoard>(context: Sc
       hasVariants ? variantControl.element : null,
       difficultyControl.element,
       statCard,
-      createElement('div', { class: 'home-links' }, dailyButton, ...(ui.homeEntries?.(context) ?? []), rulesButton),
+      createElement('div', { class: 'home-links' }, dailyButton, ...(ui.homeEntries?.(context) ?? []), tutorialButton, rulesButton),
     ),
   );
 
@@ -108,7 +110,11 @@ export function createHomeScreen<TPuzzle extends PuzzleBase, TBoard>(context: Sc
       const label = hasVariants ? `${definition.variants.find((variantInfo) => variantInfo.id === store.variant)?.label ?? ''} \u00b7 ` : '';
       levelText.textContent = `Level ${store.level} \u00b7 ${label}${capitalize(store.difficulty)}`;
       progressChip.hidden = !store.levelMatchesSelection();
-      dailyChip.textContent = `${store.dailiesDone(store.today(), definition.variants[0]?.id ?? '')}/${DAILY_DIFFICULTIES.length}`;
+      dailyChip.textContent = `${store.dailiesDoneAll(store.today())}/${store.dailyTotal()}`;
+      const streak = store.streak();
+      streakCount.textContent = String(streak);
+      streakChip.classList.toggle('lit', streak > 0);
+      streakChip.setAttribute('aria-label', `${streak}-day daily streak`);
       variantControl.setValue(store.variant);
       difficultyControl.setValue(store.difficulty);
       const stats = store.currentStats;

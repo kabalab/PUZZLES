@@ -13,6 +13,7 @@ import { createInkBoardView, SETTING_FLOW, SETTING_PALETTE } from './boardView';
 import { drawingSvg } from './drawing';
 import { createGalleryScreen, galleryOf } from './galleryScreen';
 import { DEFAULT_PALETTE, PALETTES, paletteSwatch, setActivePalette } from './palette';
+import { inkflowTutorial } from './tutorial';
 
 type InkContext = ScreenContext<InkPuzzle, InkBoard>;
 
@@ -46,20 +47,21 @@ export const inkflowUi: GameUi<InkPuzzle, InkBoard> = {
     { title: 'The goal', body: 'Fill some cells with ink so that all the ink forms one single shape. The cells touching along a side must be joined: there are no loose islands.' },
     {
       title: 'The numbers',
-      body: 'A number sits in an empty cell. It counts how many separate groups of ink touch it among its eight neighbours (the cells around it, corners included). Ink cells that touch each other count as one group. A 0 means no ink around it at all.',
+      body: 'A number sits in an empty cell and describes the ink in the eight cells around it (corners included), read in a circle. Each digit is the length of one unbroken run of inked cells, so "3" means three inked cells in a row around it, and "3 1" means a run of three and a separate single cell, with empty cells between them. A 0 means no ink around it at all.',
     },
     { title: 'No blocks', body: 'Ink may never fill a whole 2\u00d72 square. A shape is a path or a branching ribbon, never a thick patch.' },
     {
       title: 'Two inks',
-      body: 'With two inks you draw two shapes, one in each colour. Each ink must form one single shape, and the two inks never touch along a side. Some cells start already inked to get you going.',
+      body: 'With two inks you draw two shapes, one in each colour. Each ink must form one single shape; the two inks are free to touch each other. The numbers are coloured: the digits in each ink\u2019s colour describe the runs of that ink only. If a number shows only one colour, there is none of the other ink around it; a plain 0 means neither ink.',
     },
-    { title: 'Marking', body: 'Tap a cell to ink it, tap again to mark it as empty, and again to clear it. Drag across cells to paint. Cells that start inked or numbered are fixed.' },
+    { title: 'Marking', body: 'Tap a cell to ink it, tap again to mark it as empty, and again to clear it. Drag across cells to paint. Numbered cells are fixed. With Auto-X on, the cells around a finished number are crossed out for you.' },
     {
       title: 'Ribbon',
-      body: 'The ribbon is an endless chain of 6\u00d76 boards. The ink along the bottom of one board continues along the top of the next. Solve a board to move on, and scroll back up to see every board you have solved.',
+      body: 'The ribbon is an endless chain of 6\u00d76 boards joined into one long strip. The ink you leave along the bottom of a board carries on into the top of the next, which you can see waiting below. Solve a board to reveal the next one\u2019s numbers.',
     },
     { title: 'Hints', body: 'A hint names the clearest next step and explains the rule behind it. Using a hint or Reveal means the puzzle no longer counts as solved without help.' },
   ],
+  tutorial: inkflowTutorial,
   assist: { name: 'Mark empty cells', description: 'After you ink a cell, mark as empty the cells that can no longer hold ink because of the numbers and the 2\u00d72 rule.' },
   hintDescription: 'Show the Hint button. A hint names the next sure step and the rule behind it.',
   revealDescription: 'Show the Reveal button, which fixes a wrong cell or fills in one correct cell.',

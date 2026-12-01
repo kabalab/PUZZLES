@@ -10,6 +10,7 @@
  * restart at zero.
  */
 import { dateKey, dailyKey, isDateKey, shiftDate } from '../../common/utils/daily';
+import { parseStreak } from '../../common/utils/streak';
 import { regionsConnected, solutionCells, isSolved } from '../engine/board';
 import { findSolutions } from '../engine/solver';
 import { DIFFICULTIES, MAX_SIZE, MIN_SIZE, type Difficulty, type Puzzle } from '../engine/types';
@@ -219,6 +220,8 @@ export function parseAppData(raw: string | null): AppData {
     game,
     dailies: parsed.v >= 4 ? parseDailies(parsed.dailies) : {},
     recent,
+    streak: parseStreak(parsed.streak),
+    tutorialSeen: parsed.tutorialSeen === true,
   };
 }
 

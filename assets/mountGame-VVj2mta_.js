@@ -1,8 +1,8 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { a as dateKey, s as shiftDate, i as isDateKey, d as dailyKey, D as DAILY_DIFFICULTIES, b as dailySeed, c as createElement, e as createSegmentedControl, g as formatDate, f as capitalize, h as confirmSheet, o as openSheet, j as applyTheme, k as siteTheme } from "./index-B_6vTv4Q.js";
-import { r as randomSeed, i as isPlainObject, a as isIntegerInRange, b as Stopwatch, c as createDailyList, I as ICONS, f as formatDuration, g as createToggleRow, e as buildSettingsScreen, w as webStorage } from "./settingsLayout-CMLPZhXt.js";
+import { e as emptyStreak, i as isPlainObject, p as parseStreak, c as dateKey, a as isIntegerInRange, s as shiftDate, b as isDateKey, d as dailyKey, D as DAILY_DIFFICULTIES, l as liveStreak, f as dailySeed, r as recordFullDay, h as createElement, I as ICONS, m as formatDate, k as capitalize, j as createSegmentedControl, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-B733mcnk.js";
+import { r as randomSeed, a as Stopwatch, c as createStreakBanner, b as createDailyList, f as formatDuration, g as createToggleRow, e as buildSettingsScreen, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-c0F8DFji.js";
 const MAX_WORKERS = 3;
 class WorkerPuzzleSource {
   constructor(spawnWorker, generate, parsePuzzle) {
@@ -118,6 +118,8 @@ function defaultSaveData(definition) {
     stats,
     main: null,
     dailies: {},
+    streak: emptyStreak(),
+    tutorialSeen: false,
     extra: {}
   };
 }
@@ -197,6 +199,8 @@ function parseSaveData(definition, raw, parseExtra, today = dateKey()) {
     stats,
     main,
     dailies: parseDailies(definition, raw.dailies, today),
+    streak: parseStreak(raw.streak),
+    tutorialSeen: raw.tutorialSeen === true,
     extra: parseExtra ? parseExtra(raw.extra) : isPlainObject(raw.extra) ? { ...raw.extra } : {}
   };
 }
@@ -334,6 +338,16 @@ class Session {
     this.revealedCells = [];
     return true;
   }
+  /** Redraw the game's automatic marks in place (not a step of history). Returns whether anything changed. */
+  refreshAutoMarks(enabled) {
+    const autoMarks = this.definition.autoMarks;
+    if (!autoMarks || this.solved) return false;
+    const next = autoMarks.apply(this.puzzle, this.board, enabled);
+    if (this.definition.boardsEqual(this.board, next)) return false;
+    this.board = next;
+    this.editCount++;
+    return true;
+  }
   /** Clear the board (help already used still counts). */
   restart() {
     if (this.solved) return;
@@ -385,6 +399,8 @@ class GameStore {
     /** Bumped when everything is deleted, so a puzzle still being made is thrown away. */
     __publicField(this, "dataGeneration", 0);
     __publicField(this, "dailyLoadsInProgress", /* @__PURE__ */ new Map());
+    /** The game screen is showing, so a puzzle put in hand starts its stopwatch at once. */
+    __publicField(this, "clockWanted", false);
     this.dependencies = dependencies;
     this.definition = dependencies.definition;
     this.data = data;
@@ -507,6 +523,7 @@ class GameStore {
   }
   setSetting(key, value) {
     this.data.settings.extra[key] = value;
+    if (key === this.definition.autoMarks?.setting && this.game) this.refreshAutoMarks(this.game);
     this.save();
     this.notifyListeners();
   }
@@ -528,12 +545,17 @@ class GameStore {
     this.pauseListeners.add(listener);
   }
   pauseClock() {
+    this.clockWanted = false;
+    this.stopClocks();
+    for (const listener of this.pauseListeners) listener();
+  }
+  stopClocks() {
     this.levelSession?.clock.pause();
     this.dailySession?.clock.pause();
-    for (const listener of this.pauseListeners) listener();
   }
   /** Start the stopwatch of the game on screen (only while the game screen is the visible one). */
   resumeClock() {
+    this.clockWanted = true;
     const session = this.game;
     if (session && !session.solved) session.clock.start();
   }
@@ -610,9 +632,20 @@ class GameStore {
     this.notifyListeners();
   }
   switchTo(slot) {
-    this.pauseClock();
+    this.stopClocks();
     this.activeSlot = slot;
     this.viewState = emptyViewState();
+    if (this.game) this.refreshAutoMarks(this.game);
+    if (this.clockWanted) this.resumeClock();
+  }
+  /** Is the game's Auto-X style switch on? */
+  autoMarksOn() {
+    const autoMarks = this.definition.autoMarks;
+    return !!autoMarks && this.setting(autoMarks.setting, false);
+  }
+  /** Redraw the automatic marks of a session (never a step of history). */
+  refreshAutoMarks(session) {
+    return session.refreshAutoMarks(this.autoMarksOn());
   }
   /* ----------------------------------------------------------------- dailies */
   /** Daily puzzles use the empty variant for the game's first variant, so the hub can count them. */
@@ -628,6 +661,27 @@ class GameStore {
   /** How many of the four daily puzzles of a day (in a variant) are solved. */
   dailiesDone(date = this.today(), variant = this.definition.variants[0]?.id ?? "") {
     return DAILY_DIFFICULTIES.filter((difficulty) => this.dailyRecord(difficulty, date, variant)?.status === "done").length;
+  }
+  /** How many dailies a day holds in all: four per variant (a game with two inks has eight). */
+  dailyTotal() {
+    return DAILY_DIFFICULTIES.length * Math.max(1, this.definition.variants.length);
+  }
+  /** How many of the day's dailies are solved, counting every variant. */
+  dailiesDoneAll(date = this.today()) {
+    return this.definition.variants.reduce((sum, variant) => sum + this.dailiesDone(date, variant.id), 0);
+  }
+  /** Days in a row (up to today or yesterday) with every daily solved. */
+  streak() {
+    return liveStreak(this.data.streak, this.today());
+  }
+  bestStreak() {
+    return this.data.streak.best;
+  }
+  /** Remember that the tutorial was opened, so it does not open by itself again. */
+  markTutorialSeen() {
+    if (this.data.tutorialSeen) return;
+    this.data.tutorialSeen = true;
+    this.save();
   }
   /** Is this the daily puzzle that is open on screen? */
   isOpenDaily(difficulty, date, variant) {
@@ -738,6 +792,7 @@ class GameStore {
     }
   }
   afterBoardChange(session) {
+    this.refreshAutoMarks(session);
     if (this.data.settings.warnWrong && session.wrongCells().length > 0) session.usedHelp = true;
     if (session.checkSolved()) this.recordCompletion(session);
     this.save();
@@ -763,6 +818,7 @@ class GameStore {
     const session = this.game;
     if (!session || session.solved) return;
     session.restart();
+    this.refreshAutoMarks(session);
     this.viewState.notice = null;
     this.viewState.actionCount++;
     this.save();
@@ -821,6 +877,7 @@ class GameStore {
         record.noHints = noHints;
         record.save = null;
       }
+      if (this.dailiesDoneAll(session.date) === this.dailyTotal()) recordFullDay(this.data.streak, session.date, this.today());
     } else {
       const stat = this.statsFor(session.puzzle.variant, session.puzzle.difficulty);
       stat.completed++;
@@ -856,6 +913,8 @@ class GameStore {
       stats: Object.fromEntries(this.definition.variants.map((variantInfo) => [variantInfo.id, emptyStats()])),
       main: null,
       dailies: {},
+      streak: emptyStreak(),
+      tutorialSeen: false,
       extra: this.dependencies.parseExtra ? this.dependencies.parseExtra(void 0) : {}
     };
     this.viewState = emptyViewState();
@@ -868,22 +927,16 @@ function createDailyScreen(context) {
   const { store, ui } = context;
   const { definition } = ui;
   const hasVariants = definition.variants.length > 1;
-  let variant = definition.variants[0]?.id ?? "";
   const dateLine = createElement("p", { class: "daily-date" });
-  const dailyList = createDailyList(async (difficulty) => {
-    if (store.loading) return;
-    await store.openDaily(difficulty, store.today(), variant);
-    if (store.game?.mode === "daily") context.navigate("game");
+  const streakBanner = createStreakBanner();
+  const sets = definition.variants.map((variantInfo) => {
+    const list = createDailyList(async (difficulty) => {
+      if (store.loading) return;
+      await store.openDaily(difficulty, store.today(), variantInfo.id);
+      if (store.game?.mode === "daily") context.navigate("game");
+    });
+    return { variant: variantInfo.id, list, heading: hasVariants ? createElement("h2", { class: "daily-set" }, variantInfo.label) : null };
   });
-  const variantPicker = createSegmentedControl(
-    definition.variantTitle,
-    definition.variants.map((variantInfo) => ({ value: variantInfo.id, label: variantInfo.label })),
-    variant,
-    (to) => {
-      variant = to;
-      context.store.notifyListeners();
-    }
-  );
   const element = createElement(
     "section",
     { class: "daily", "aria-label": "Daily puzzles" },
@@ -898,12 +951,12 @@ function createDailyScreen(context) {
       { class: "page" },
       createElement("h1", null, "Daily puzzles"),
       dateLine,
-      hasVariants ? createElement("div", { class: "daily-variant" }, variantPicker.element) : null,
-      dailyList.element,
+      streakBanner.element,
+      ...sets.flatMap((set) => [set.heading, set.list.element]),
       createElement(
         "p",
         { class: "fine" },
-        `Everyone gets the same ${hasVariants ? "puzzles" : "four puzzles"} each day${hasVariants ? ` (one set for each ${definition.variantTitle.toLowerCase()} choice)` : ""}. Your time is kept while the puzzle is open, even if you close the browser, and each puzzle is saved on this device. A new set arrives at midnight.`
+        `Everyone gets the same ${hasVariants ? `${DAILY_DIFFICULTIES.length * definition.variants.length} puzzles` : "four puzzles"} each day${hasVariants ? `: ${DAILY_DIFFICULTIES.length} for each ${definition.variantTitle.toLowerCase()} choice` : ""}. Your time is kept while the puzzle is open, even if you close the browser, and each puzzle is saved on this device. A new set arrives at midnight.`
       )
     )
   );
@@ -911,22 +964,26 @@ function createDailyScreen(context) {
     element,
     update() {
       const today = dateKey();
-      variantPicker.setValue(variant);
-      dateLine.textContent = `${formatDate(today)} · ${store.dailiesDone(today, variant)} of ${DAILY_DIFFICULTIES.length} solved`;
-      dailyList.update(
-        DAILY_DIFFICULTIES.map((difficulty) => {
-          const record = store.dailyRecord(difficulty, today, variant);
-          const isOpen = store.isOpenDaily(difficulty, today, variant);
-          return {
-            difficulty,
-            label: capitalize(difficulty),
-            status: record ? record.status : "none",
-            elapsedMs: isOpen ? store.elapsedMs() : record?.elapsedMs ?? 0,
-            noHints: record?.noHints ?? false,
-            detail: ui.dailyDetail?.(difficulty)
-          };
-        })
-      );
+      const total = store.dailyTotal();
+      const done = store.dailiesDoneAll(today);
+      dateLine.textContent = `${formatDate(today)} · ${done} of ${total} solved`;
+      streakBanner.update(store.streak(), store.bestStreak(), done, total);
+      for (const set of sets) {
+        set.list.update(
+          DAILY_DIFFICULTIES.map((difficulty) => {
+            const record = store.dailyRecord(difficulty, today, set.variant);
+            const isOpen = store.isOpenDaily(difficulty, today, set.variant);
+            return {
+              difficulty,
+              label: capitalize(difficulty),
+              status: record ? record.status : "none",
+              elapsedMs: isOpen ? store.elapsedMs() : record?.elapsedMs ?? 0,
+              noHints: record?.noHints ?? false,
+              detail: ui.dailyDetail?.(difficulty)
+            };
+          })
+        );
+      }
     }
   };
 }
@@ -962,8 +1019,11 @@ function createHomeScreen(context) {
   );
   statCard.style.setProperty("--cols", "3");
   const dailyChip = createElement("span", { class: "chip chip-accent", "data-stat": "daily-done" }, "0/4");
-  const dailyButton = entryButton("Daily puzzles", ICONS.calendar, () => context.navigate("daily"), dailyChip, true);
+  const streakCount = createElement("span", { "data-stat": "streak" }, "0");
+  const streakChip = createElement("span", { class: "chip chip-streak", title: "Daily streak: days in a row with every daily solved" }, createElement("span", { html: ICONS.flame }), streakCount);
+  const dailyButton = entryButton("Daily puzzles", ICONS.calendar, () => context.navigate("daily"), createElement("span", { class: "chips" }, streakChip, dailyChip), true);
   const rulesButton = entryButton("How to play", ICONS.rules, () => context.navigate("rules"));
+  const tutorialButton = ui.tutorial ? entryButton("Tutorial", ICONS.tutorial, () => context.navigate("tutorial")) : null;
   playButton.addEventListener("click", async () => {
     if (store.loading) return;
     if (!store.levelMatchesSelection() && store.hasUnsavedProgress("level")) {
@@ -1012,7 +1072,7 @@ function createHomeScreen(context) {
       hasVariants ? variantControl.element : null,
       difficultyControl.element,
       statCard,
-      createElement("div", { class: "home-links" }, dailyButton, ...ui.homeEntries?.(context) ?? [], rulesButton)
+      createElement("div", { class: "home-links" }, dailyButton, ...ui.homeEntries?.(context) ?? [], tutorialButton, rulesButton)
     )
   );
   return {
@@ -1021,7 +1081,11 @@ function createHomeScreen(context) {
       const label = hasVariants ? `${definition.variants.find((variantInfo) => variantInfo.id === store.variant)?.label ?? ""} · ` : "";
       levelText.textContent = `Level ${store.level} · ${label}${capitalize(store.difficulty)}`;
       progressChip.hidden = !store.levelMatchesSelection();
-      dailyChip.textContent = `${store.dailiesDone(store.today(), definition.variants[0]?.id ?? "")}/${DAILY_DIFFICULTIES.length}`;
+      dailyChip.textContent = `${store.dailiesDoneAll(store.today())}/${store.dailyTotal()}`;
+      const streak = store.streak();
+      streakCount.textContent = String(streak);
+      streakChip.classList.toggle("lit", streak > 0);
+      streakChip.setAttribute("aria-label", `${streak}-day daily streak`);
       variantControl.setValue(store.variant);
       difficultyControl.setValue(store.difficulty);
       const stats = store.currentStats;
@@ -1032,6 +1096,7 @@ function createHomeScreen(context) {
   };
 }
 const TOAST_DURATION_MS = 4500;
+const COMPLETION_DELAY_MS = 1e3;
 function actionButton(kind, label, icon, onClick) {
   return createElement("button", { type: "button", class: `action ${kind}`, "aria-label": label, onClick }, createElement("span", { html: icon }), createElement("span", null, label));
 }
@@ -1218,63 +1283,76 @@ function createGameScreen(context) {
     }
   }
   let completionCard = null;
+  let completionTimer;
   function renderCompletion() {
     const completion = store.viewState.completion;
-    if (completion && !completionCard) {
-      const isDaily = completion.mode === "daily";
-      const nextLabel = isDaily ? "Daily puzzles" : "Next puzzle";
-      const nextButton = createElement("button", { type: "button", class: "btn-primary", "aria-label": nextLabel }, nextLabel);
-      nextButton.addEventListener("click", async () => {
-        if (isDaily) {
-          store.closeCompletion();
-          context.navigate("daily");
-          return;
-        }
-        if (store.loading) return;
-        const spinnerTimer = setTimeout(() => nextButton.classList.add("busy"), 160);
-        try {
-          await store.nextLevel();
-        } finally {
-          clearTimeout(spinnerTimer);
-          nextButton.classList.remove("busy");
-        }
-      });
-      const title = isDaily ? "Daily complete" : `Level ${completion.level} complete`;
-      const summary = `${formatDuration(completion.elapsedMs)}${completion.noHints ? " · no hints used" : " · solved with a little help"}`;
-      const session = store.game;
-      completionCard = createElement(
+    if (completion && !completionCard && completionTimer === void 0) {
+      completionTimer = setTimeout(() => {
+        completionTimer = void 0;
+        if (store.viewState.completion === completion) showCompletionCard(completion);
+      }, COMPLETION_DELAY_MS);
+    } else if (!completion) {
+      clearTimeout(completionTimer);
+      completionTimer = void 0;
+      if (completionCard) {
+        completionCard.remove();
+        completionCard = null;
+      }
+    }
+  }
+  function showCompletionCard(completion) {
+    const isDaily = completion.mode === "daily";
+    const nextLabel = isDaily ? "Daily puzzles" : "Next puzzle";
+    const nextButton = createElement("button", { type: "button", class: "btn-primary", "aria-label": nextLabel }, nextLabel);
+    nextButton.addEventListener("click", async () => {
+      if (isDaily) {
+        store.closeCompletion();
+        context.navigate("daily");
+        return;
+      }
+      if (store.loading) return;
+      const spinnerTimer = setTimeout(() => nextButton.classList.add("busy"), 160);
+      try {
+        await store.nextLevel();
+      } finally {
+        clearTimeout(spinnerTimer);
+        nextButton.classList.remove("busy");
+      }
+    });
+    const title = isDaily ? "Daily complete" : `Level ${completion.level} complete`;
+    const summary = `${formatDuration(completion.elapsedMs)}${completion.noHints ? " · no hints used" : " · solved with a little help"}`;
+    const streak = store.streak();
+    const streakLine = isDaily && streak > 0 ? createElement("p", { class: "streak-line" }, createElement("span", { html: ICONS.flame }), `${streak}-day streak`) : null;
+    completionCard = createElement(
+      "div",
+      { class: "modal docked", role: "dialog", "aria-modal": "true", "aria-label": title },
+      createElement(
         "div",
-        { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title },
+        { class: "card" },
+        createElement("h2", null, title),
+        createElement("p", { class: completion.noHints ? "sub good" : "sub" }, summary),
+        streakLine,
         createElement(
           "div",
-          { class: "card" },
-          createElement("div", { class: "badge", html: session && ui.completionBadge ? ui.completionBadge(session) : ICONS.check }),
-          createElement("h2", null, title),
-          createElement("p", { class: completion.noHints ? "sub good" : "sub" }, summary),
+          { class: "stack" },
+          nextButton,
           createElement(
-            "div",
-            { class: "stack" },
-            nextButton,
-            createElement(
-              "button",
-              {
-                type: "button",
-                class: "btn-quiet",
-                onClick: () => {
-                  store.closeCompletion();
-                  context.navigate("home");
-                }
-              },
-              "Home"
-            )
+            "button",
+            {
+              type: "button",
+              class: "btn-quiet",
+              onClick: () => {
+                store.closeCompletion();
+                context.navigate("home");
+              }
+            },
+            "Home"
           )
         )
-      );
-      element.append(completionCard);
-    } else if (!completion && completionCard) {
-      completionCard.remove();
-      completionCard = null;
-    }
+      )
+    );
+    guardTapThrough(completionCard);
+    element.append(completionCard);
   }
   function renderSubtitle() {
     const session = store.game;
@@ -1374,12 +1452,11 @@ function createSettingsScreen(context) {
       )
     ]
   });
-  if (ui.assist) {
-    groups.push({
-      label: "Playing",
-      rows: [createToggleRow(ui.assist.name, ui.assist.description, () => store.settings.autoAssist, (on) => store.setFlag("autoAssist", on))]
-    });
-  }
+  const playing = [];
+  if (ui.assist) playing.push(createToggleRow(ui.assist.name, ui.assist.description, () => store.settings.autoAssist, (on) => store.setFlag("autoAssist", on)));
+  const autoMarks = ui.definition.autoMarks;
+  if (autoMarks) playing.push(createToggleRow(autoMarks.name, autoMarks.description, () => store.autoMarksOn(), (on) => store.setSetting(autoMarks.setting, on)));
+  if (playing.length > 0) groups.push({ label: "Playing", rows: playing });
   const screen = buildSettingsScreen({
     gameName: ui.definition.name,
     groups,
@@ -1463,6 +1540,76 @@ function createStatsScreen(context) {
     }
   };
 }
+function createKitPlayer(context, changed) {
+  const { definition } = context.ui;
+  let stage = null;
+  let board = null;
+  const goalMet = () => {
+    if (!stage || !board || stage.readOnly) return false;
+    return stage.goal ? stage.goal(board, stage.puzzle) : definition.isSolved(stage.puzzle, board);
+  };
+  const withAutoMarks = (next) => {
+    const autoMarks = definition.autoMarks;
+    if (!stage || !autoMarks) return next;
+    return autoMarks.apply(stage.puzzle, next, stage.settings?.[autoMarks.setting] === true);
+  };
+  const render = () => {
+    if (!stage || !board) return;
+    const met = goalMet();
+    view.render({
+      puzzle: stage.puzzle,
+      board,
+      hint: stage.highlight && !met ? { text: "", tone: "info", targets: stage.highlight, related: stage.related ?? [] } : null,
+      conflicts: definition.conflicts(stage.puzzle, board),
+      wrong: [],
+      solved: !!stage.readOnly || met,
+      revealedCells: []
+    });
+  };
+  const set = (next) => {
+    if (!stage || stage.readOnly) return;
+    board = withAutoMarks(next);
+    render();
+    changed();
+  };
+  const host = {
+    puzzle: () => stage.puzzle,
+    board: () => board,
+    commit: set,
+    beginStroke() {
+    },
+    setBoard: set,
+    endStroke() {
+    },
+    setting(key, fallback) {
+      const own = stage?.settings?.[key];
+      if (own !== void 0) return own;
+      return typeof fallback === "boolean" ? fallback : context.store.setting(key, fallback);
+    },
+    notice() {
+    }
+  };
+  const view = context.ui.createBoardView(host);
+  return {
+    element: view.element,
+    load(next) {
+      stage = next;
+      board = withAutoMarks(next.board ?? definition.newBoard(next.puzzle));
+      render();
+    },
+    resize: (width, height) => view.resize(width, height),
+    done: () => goalMet()
+  };
+}
+function createKitTutorialScreen(context) {
+  return createTutorialScreen({
+    gameName: context.ui.definition.name,
+    steps: () => context.ui.tutorial?.() ?? [],
+    createPlayer: (changed) => createKitPlayer(context, changed),
+    onOpen: () => context.store.markTutorialSeen(),
+    close: () => context.navigate("home")
+  });
+}
 class GameApp {
   constructor(root, store, source, ui, shell) {
     __publicField(this, "root");
@@ -1490,6 +1637,7 @@ class GameApp {
     addScreen("stats", createStatsScreen(this), "below");
     addScreen("rules", createRulesScreen(this), "below");
     addScreen("daily", createDailyScreen(this), "below");
+    if (ui.tutorial) addScreen("tutorial", createKitTutorialScreen(this), "below");
     for (const [name, spec] of Object.entries(ui.screens?.(this) ?? {})) addScreen(name, spec.screen, spec.rest);
     for (const screen of Object.values(this.screens)) {
       screen.element.classList.add("screen");
@@ -1498,6 +1646,7 @@ class GameApp {
     this.applyPositions();
     store.subscribe(() => this.update());
     for (const screen of Object.values(this.screens)) screen.update();
+    if (ui.tutorial && !store.data.tutorialSeen) this.navigate("tutorial");
   }
   current() {
     return this.currentScreen;

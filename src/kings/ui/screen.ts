@@ -1,4 +1,4 @@
-export type ScreenName = 'home' | 'game' | 'settings' | 'stats' | 'custom' | 'rules' | 'daily';
+export type ScreenName = 'home' | 'game' | 'settings' | 'stats' | 'custom' | 'rules' | 'daily' | 'tutorial';
 
 export interface Screen {
   element: HTMLElement;
@@ -6,4 +6,6 @@ export interface Screen {
   update(): void;
   /** Called when the screen becomes the visible one. */
   onShow?(): void;
+  /** Called when the screen stops being the visible one. */
+  onHide?(): void;
 }

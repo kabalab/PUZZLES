@@ -8,6 +8,7 @@ import { createHomeScreen } from './homeScreen';
 import { createRulesScreen } from './rulesScreen';
 import { createSettingsScreen } from './settingsScreen';
 import { createStatsScreen } from './statsScreen';
+import { createKitTutorialScreen } from './tutorialScreen';
 import type { GameUi, ScreenContext, Screen, RestPosition } from './types';
 
 type ScreenPosition = 'active' | RestPosition;
@@ -37,6 +38,7 @@ export class GameApp<TPuzzle extends PuzzleBase, TBoard> implements ScreenContex
     addScreen('stats', createStatsScreen(this), 'below');
     addScreen('rules', createRulesScreen(this), 'below');
     addScreen('daily', createDailyScreen(this), 'below');
+    if (ui.tutorial) addScreen('tutorial', createKitTutorialScreen(this), 'below');
     for (const [name, spec] of Object.entries(ui.screens?.(this) ?? {})) addScreen(name, spec.screen, spec.rest);
     for (const screen of Object.values(this.screens)) {
       screen.element.classList.add('screen');
@@ -45,6 +47,8 @@ export class GameApp<TPuzzle extends PuzzleBase, TBoard> implements ScreenContex
     this.applyPositions();
     store.subscribe(() => this.update());
     for (const screen of Object.values(this.screens)) screen.update();
+    // a first visit starts with the tutorial
+    if (ui.tutorial && !store.data.tutorialSeen) this.navigate('tutorial');
   }
 
   current(): string {

@@ -8,6 +8,7 @@
  */
 import { dailyKey, dailySeed, dateKey } from '../../common/utils/daily';
 import { Stopwatch } from '../../common/utils/stopwatch';
+import { liveStreak, recordFullDay } from '../../common/utils/streak';
 import { canonicalLayoutKey, hashKey } from '../engine/board';
 import { cellName } from '../engine/explain';
 import { logicalHint } from '../engine/hints';
@@ -84,6 +85,8 @@ export class Store {
   private active: 'main' | 'daily' = 'main';
   /** Time on the game being looked at. Runs only while the game screen is open and visible. */
   readonly clock = new Stopwatch();
+  /** The game screen is showing, so a puzzle put in hand starts its stopwatch at once. */
+  private clockWanted = false;
   view: GameView = freshView();
   /** True while a puzzle is being generated for the player to start. */
   loading = false;
@@ -226,18 +229,21 @@ export class Store {
     this.active = slot;
     this.view = freshView();
     this.clock.reset(this.game?.elapsedMs ?? 0);
+    if (this.clockWanted) this.resumeClock();
   }
 
   /* ---------------------------------------------------------------- the clock and daily puzzles */
 
   /** Start counting (the game screen is showing an unfinished puzzle). */
   resumeClock(): void {
+    this.clockWanted = true;
     const game = this.game;
     if (game && !game.solved) this.clock.start();
   }
 
   /** Stop counting and save the time (the game screen was left or hidden). */
   pauseClock(): void {
+    this.clockWanted = false;
     if (!this.clock.running) return;
     this.clock.pause();
     if (this.game && !this.game.solved) this.persist();
@@ -256,6 +262,18 @@ export class Store {
   /** The record of a daily puzzle, if it has been opened. Defaults to today. */
   dailyRecord(difficulty: Difficulty, date: string = dateKey()): DailyRecord | null {
     return this.data.dailies[dailyKey(date, difficulty)] ?? null;
+  }
+
+  /** Days in a row (up to today or yesterday) with all four dailies solved. */
+  streak(): number {
+    return liveStreak(this.data.streak);
+  }
+
+  /** Remember that the tutorial was opened, so it does not open by itself again. */
+  markTutorialSeen(): void {
+    if (this.data.tutorialSeen) return;
+    this.data.tutorialSeen = true;
+    this.persist();
   }
 
   /** How many of the four dailies of `date` are finished. */
@@ -462,6 +480,7 @@ export class Store {
     this.view = freshView();
     this.gesture.reset();
     this.clock.reset(0);
+    if (this.clockWanted) this.resumeClock();
     this.persist();
     // quietly prepare the next puzzle of the same kind
     if (mode === 'standard') this.deps.source.prefetch(this.data.difficulty);
@@ -699,6 +718,7 @@ export class Store {
         record.elapsedMs = game.elapsedMs;
         record.noHints = noHints;
       }
+      if (this.dailiesDone(game.date) === DIFFICULTIES.length) recordFullDay(this.data.streak, game.date, dateKey());
     }
     this.view.completion = { mode: game.mode, level: game.level, noHints, elapsedMs: game.elapsedMs };
     this.view.hint = null;

@@ -1,14 +1,16 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, S as Session, D as DIFFICULTY_OPTIONS, e as entryButton, m as mountGame } from "./mountGame-C75JU8VP.js";
-import { i as isPlainObject, a as isIntegerInRange, S as SeededRandom, r as randomSeed, h as hapticTap, I as ICONS, f as formatDuration, d as createPickerRow, g as createToggleRow } from "./settingsLayout-CMLPZhXt.js";
-import { m as mixSeed, r as registerThemeExtension, k as siteTheme, c as createElement, e as createSegmentedControl, f as capitalize, j as applyTheme } from "./index-B_6vTv4Q.js";
+import { i as isDifficulty, S as Session, D as DIFFICULTY_OPTIONS, e as entryButton, m as mountGame } from "./mountGame-VVj2mta_.js";
+import { i as isPlainObject, a as isIntegerInRange, v as mixSeed, g as registerThemeExtension, u as siteTheme, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, t as applyTheme } from "./index-B733mcnk.js";
+import { S as SeededRandom, r as randomSeed, h as hapticTap, f as formatDuration, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-c0F8DFji.js";
 const BLANK = 0;
 const INK_A = 1;
 const INK_B = 2;
 const DOT = 3;
+const AUTO_MARK = 4;
 const isInk = (value) => value === INK_A || value === INK_B;
+const isMark = (value) => value === DOT || value === AUTO_MARK;
 const INK_VARIANTS = [
   { id: "one", label: "One ink" },
   { id: "two", label: "Two inks" }
@@ -20,6 +22,7 @@ const FREE = 0;
 const GIVEN_A = 1;
 const GIVEN_B = 2;
 const FIXED_EMPTY = 3;
+const PUZZLE_FORMAT = 2;
 const isLocked = (puzzle, cell) => puzzle.clues[cell] >= 0 || puzzle.fixed[cell] !== FREE;
 const GALLERY_LIMIT = 120;
 const RIBBON_BOARD_CELL_COUNT = RIBBON_SIZE * RIBBON_SIZE;
@@ -31,7 +34,7 @@ const defaultExtra = () => ({
   nextDrawingId: 1
 });
 function parseRibbon(raw) {
-  if (!isPlainObject(raw)) return null;
+  if (!isPlainObject(raw) || raw.v !== PUZZLE_FORMAT) return null;
   if (!isIntegerInRange(raw.seed, 0, 4294967295) || !isDifficulty(raw.difficulty) || !isIntegerInRange(raw.current, 0, 1e6)) return null;
   const boards = {};
   if (isPlainObject(raw.boards)) {
@@ -39,7 +42,7 @@ function parseRibbon(raw) {
       const index = Number(key);
       if (!Number.isInteger(index) || index < 0 || index > raw.current || !isPlainObject(value)) continue;
       const cells = value.cells;
-      if (!Array.isArray(cells) || cells.length !== RIBBON_BOARD_CELL_COUNT || !cells.every((value2) => isIntegerInRange(value2, BLANK, DOT))) continue;
+      if (!Array.isArray(cells) || cells.length !== RIBBON_BOARD_CELL_COUNT || !cells.every((value2) => isIntegerInRange(value2, BLANK, AUTO_MARK))) continue;
       boards[key] = {
         cells,
         solved: value.solved === true,
@@ -50,6 +53,7 @@ function parseRibbon(raw) {
   }
   for (let index = 0; index < raw.current; index++) if (!boards[String(index)]?.solved) return null;
   return {
+    v: PUZZLE_FORMAT,
     seed: raw.seed,
     difficulty: raw.difficulty,
     current: raw.current,
@@ -153,31 +157,53 @@ function boardGeometry(size) {
   geometryCache.set(size, geometry);
   return geometry;
 }
-const RUNS = (() => {
-  const runCounts = new Uint8Array(256);
-  for (let mask = 0; mask < 256; mask++) {
-    if (mask === 255) {
-      runCounts[mask] = 1;
-      continue;
+function runLengths(mask) {
+  if (mask === 0) return [];
+  if (mask === 255) return [8];
+  let start2 = 0;
+  while (mask >> start2 & 1) start2++;
+  const lengths = [];
+  let run = 0;
+  for (let step = 1; step <= 8; step++) {
+    const position = (start2 + step) % 8;
+    if (mask >> position & 1) run++;
+    else if (run > 0) {
+      lengths.push(run);
+      run = 0;
     }
-    let runs = 0;
-    for (let position = 0; position < 8; position++) {
-      const here = mask >> position & 1;
-      const before = mask >> (position + 7) % 8 & 1;
-      if (here === 1 && before === 0) runs++;
-    }
-    runCounts[mask] = runs;
   }
-  return runCounts;
+  if (run > 0) lengths.push(run);
+  return lengths.sort((a, b) => b - a);
+}
+const codeOf = (lengths) => lengths.reduce((code, length) => code * 10 + length, 0);
+const clueRuns = (code) => code <= 0 ? [] : String(code).split("").map(Number);
+const RUN_CODE = (() => {
+  const codes = new Uint16Array(256);
+  for (let mask = 0; mask < 256; mask++) codes[mask] = codeOf(runLengths(mask));
+  return codes;
 })();
-function groupsAround(geometry, centre, filled) {
+const MASKS_BY_CODE = (() => {
+  const byCode = /* @__PURE__ */ new Map();
+  for (let mask = 0; mask < 256; mask++) {
+    const code = RUN_CODE[mask];
+    let list = byCode.get(code);
+    if (!list) byCode.set(code, list = []);
+    list.push(mask);
+  }
+  return byCode;
+})();
+const isClueCode = (code) => MASKS_BY_CODE.has(code);
+function ringMask(geometry, centre, filled) {
   const ring = geometry.ring[centre];
   let mask = 0;
   for (let position = 0; position < 8; position++) {
     const cell = ring[position];
     if (cell >= 0 && filled(cell)) mask |= 1 << position;
   }
-  return RUNS[mask];
+  return mask;
+}
+function runCodeAround(geometry, centre, filled) {
+  return RUN_CODE[ringMask(geometry, centre, filled)];
 }
 const EMPTY_BIT = 1;
 const INK_A_BIT = 2;
@@ -263,61 +289,55 @@ const ruleBlock = (state, emit) => {
   }
   return changed;
 };
-const ruleAdjacent = (state, emit) => {
-  if (state.shape.inks !== 2) return false;
-  let changed = false;
-  for (let cell = 0; cell < state.domains.length; cell++) {
-    const domain = state.domains[cell];
-    if (domain !== INK_A_BIT && domain !== INK_B_BIT) continue;
-    const otherInk = domain === INK_A_BIT ? INK_B_BIT : INK_A_BIT;
-    for (const neighbour of state.geometry.neighbours[cell]) {
-      if ((state.domains[neighbour] & otherInk) === 0) continue;
-      if (narrow(state, neighbour, ~otherInk & 7, "adjacent", [cell], emit)) changed = true;
-      if (state.failure) return true;
+function clueOptions(shape, geometry, clueCell, domainOf) {
+  const ring = geometry.ring[clueCell];
+  let allowA = 0;
+  let allowB = 0;
+  let allowEmpty = 0;
+  for (let position = 0; position < 8; position++) {
+    const cell = ring[position];
+    const bit = 1 << position;
+    if (cell < 0) {
+      allowEmpty |= bit;
+      continue;
+    }
+    const domain = domainOf(cell);
+    if (domain & INK_A_BIT) allowA |= bit;
+    if (domain & INK_B_BIT) allowB |= bit;
+    if (domain & EMPTY_BIT) allowEmpty |= bit;
+  }
+  const masksA = MASKS_BY_CODE.get(shape.clues[clueCell]) ?? [];
+  const masksB = shape.inks === 2 ? MASKS_BY_CODE.get(shape.cluesB[clueCell]) ?? [] : [0];
+  const options = [];
+  for (const a of masksA) {
+    if (a & ~allowA) continue;
+    for (const b of masksB) {
+      if (b & ~allowB || a & b) continue;
+      if (~(a | b) & 255 & ~allowEmpty) continue;
+      options.push({ a, b });
     }
   }
-  return changed;
-};
+  return options;
+}
+const optionBit = (option, position) => option.a >> position & 1 ? INK_A_BIT : option.b >> position & 1 ? INK_B_BIT : EMPTY_BIT;
 const ruleClue = (state, emit) => {
   let changed = false;
   const { geometry } = state;
-  const openPositions = [];
+  const domainOf = (cell) => state.domains[cell];
   for (let i = 0; i < state.domains.length; i++) {
-    const clueValue = state.shape.clues[i];
-    if (clueValue < 0) continue;
+    if (state.shape.clues[i] < 0) continue;
     const ring = geometry.ring[i];
-    let inkedMask = 0;
-    openPositions.length = 0;
-    for (let position = 0; position < 8; position++) {
-      const cell = ring[position];
-      if (cell < 0) continue;
-      const domain = state.domains[cell];
-      if (isSureInk(domain)) inkedMask |= 1 << position;
-      else if (mayBeInk(domain)) openPositions.push(position);
-    }
-    const openCount = openPositions.length;
-    let canFill = 0;
-    let canEmpty = 0;
-    let anyFits = false;
-    for (let subset = 0; subset < 1 << openCount; subset++) {
-      let mask = inkedMask;
-      for (let j = 0; j < openCount; j++) if (subset >> j & 1) mask |= 1 << openPositions[j];
-      if (RUNS[mask] !== clueValue) continue;
-      anyFits = true;
-      canFill |= subset;
-      canEmpty |= ~subset & (1 << openCount) - 1;
-    }
-    if (!anyFits) {
+    const options = clueOptions(state.shape, geometry, i, domainOf);
+    if (options.length === 0) {
       state.failure = { rule: "clue", cells: [i] };
       return true;
     }
-    for (let j = 0; j < openCount; j++) {
-      const cell = ring[openPositions[j]];
-      if ((canFill >> j & 1) === 0) {
-        if (narrow(state, cell, EMPTY_BIT, "clue", [i], emit)) changed = true;
-      } else if ((canEmpty >> j & 1) === 0) {
-        if (narrow(state, cell, ANY_INK_BITS, "clue", [i], emit)) changed = true;
-      }
+    for (let position = 0; position < 8; position++) {
+      const cell = ring[position];
+      if (cell < 0) continue;
+      let allowed = 0;
+      for (const option of options) allowed |= optionBit(option, position);
+      if (narrow(state, cell, allowed, "clue", [i], emit)) changed = true;
       if (state.failure) return true;
     }
   }
@@ -393,9 +413,12 @@ function isDescendant(cell, ancestor, parent) {
   for (let current = cell; current >= 0; current = parent[current]) if (current === ancestor) return true;
   return false;
 }
+const PAIR_COMBINATION_LIMIT = 6e3;
 const rulePair = (state, emit) => {
   let changed = false;
   const { geometry } = state;
+  const size = geometry.size;
+  const domainOf = (cell) => state.domains[cell];
   const clueCells = [];
   for (let i = 0; i < state.domains.length; i++) if (state.shape.clues[i] >= 0) clueCells.push(i);
   for (let firstIndex = 0; firstIndex < clueCells.length; firstIndex++) {
@@ -403,100 +426,106 @@ const rulePair = (state, emit) => {
     const firstRing = geometry.ring[firstClue];
     for (let secondIndex = firstIndex + 1; secondIndex < clueCells.length; secondIndex++) {
       const secondClue = clueCells[secondIndex];
+      if (Math.abs((firstClue / size | 0) - (secondClue / size | 0)) > 2 || Math.abs(firstClue % size - secondClue % size) > 2) continue;
       const secondRing = geometry.ring[secondClue];
-      if (Math.abs((firstClue / geometry.size | 0) - (secondClue / geometry.size | 0)) > 2 || Math.abs(firstClue % geometry.size - secondClue % geometry.size) > 2) continue;
-      const openCells = [];
-      let overlaps = false;
-      for (const cell of firstRing) {
-        if (cell >= 0 && mayBeInk(state.domains[cell]) && !isSureInk(state.domains[cell]) && !openCells.includes(cell)) openCells.push(cell);
+      const unionCells = [];
+      const indexOf = (cell) => {
+        let index = unionCells.indexOf(cell);
+        if (index < 0) index = unionCells.push(cell) - 1;
+        return index;
+      };
+      const firstAt = firstRing.map((cell) => cell < 0 ? -1 : indexOf(cell));
+      const secondAt = secondRing.map((cell) => cell < 0 ? -1 : indexOf(cell));
+      const sharedPositions = [];
+      for (let position = 0; position < 8; position++) {
+        const index = secondAt[position];
+        if (index < 0) continue;
+        const firstPosition = firstAt.indexOf(index);
+        if (firstPosition >= 0) sharedPositions.push([firstPosition, position]);
       }
-      for (const cell of secondRing) {
-        if (cell >= 0 && mayBeInk(state.domains[cell]) && !isSureInk(state.domains[cell])) {
-          if (openCells.includes(cell)) overlaps = true;
-          else openCells.push(cell);
-        }
+      if (sharedPositions.length === 0) continue;
+      if (sharedPositions.every(([firstPosition]) => isSingle(domainOf(firstRing[firstPosition])))) continue;
+      const firstOptions = clueOptions(state.shape, geometry, firstClue, domainOf);
+      const secondOptions = clueOptions(state.shape, geometry, secondClue, domainOf);
+      if (firstOptions.length === 0 || secondOptions.length === 0) {
+        state.failure = { rule: "pair", cells: [firstClue, secondClue] };
+        return true;
       }
-      if (!overlaps || openCells.length > 12) continue;
-      const openCount = openCells.length;
-      const openIndexOf = /* @__PURE__ */ new Map();
-      openCells.forEach((cell, j) => openIndexOf.set(cell, j));
-      const candidateBlocks = [];
+      if (firstOptions.length < 2 && secondOptions.length < 2) continue;
+      if (firstOptions.length * secondOptions.length > PAIR_COMBINATION_LIMIT * 8) continue;
+      const sharedKey = (option, positionOf) => {
+        let key = 0;
+        for (const pair of sharedPositions) key = key * 8 + optionBit(option, positionOf(pair));
+        return key;
+      };
+      const byKey = /* @__PURE__ */ new Map();
+      for (const option of secondOptions) {
+        const key = sharedKey(option, (pair) => pair[1]);
+        let list = byKey.get(key);
+        if (!list) byKey.set(key, list = []);
+        list.push(option);
+      }
+      const unionCount = unionCells.length;
+      const blocks = [];
       const seenBlocks = /* @__PURE__ */ new Set();
-      for (const cell of openCells) {
+      for (const cell of unionCells) {
         for (const blockId of geometry.blocksOf[cell]) {
           if (seenBlocks.has(blockId)) continue;
           seenBlocks.add(blockId);
-          const cells = geometry.blocks[blockId];
-          let fullyCovered = true;
-          const openBits = [];
-          for (const blockCell of cells) {
-            const domain = state.domains[blockCell];
-            if (openIndexOf.has(blockCell)) openBits.push(openIndexOf.get(blockCell));
-            else if (!isSureInk(domain)) fullyCovered = false;
+          const indices = [];
+          let possible = true;
+          for (const blockCell of geometry.blocks[blockId]) {
+            const index = unionCells.indexOf(blockCell);
+            if (index >= 0) indices.push(index);
+            else if (!isSureInk(domainOf(blockCell))) possible = false;
           }
-          if (fullyCovered) candidateBlocks.push({ open: openBits, fixedInk: true });
+          if (possible) blocks.push(indices);
         }
       }
-      const firstClueValue = state.shape.clues[firstClue];
-      const secondClueValue = state.shape.clues[secondClue];
-      const describeRing = (ring) => {
-        const openBitAt = [];
-        let inkedMask = 0;
-        for (let position = 0; position < 8; position++) {
-          const cell = ring[position];
-          const bit = cell < 0 ? void 0 : openIndexOf.get(cell);
-          openBitAt.push(bit === void 0 ? -1 : bit);
-          if (cell >= 0 && bit === void 0 && isSureInk(state.domains[cell])) inkedMask |= 1 << position;
-        }
-        return { openBitAt, inkedMask };
-      };
-      const firstRingInfo = describeRing(firstRing);
-      const secondRingInfo = describeRing(secondRing);
-      const maskOf = (ringInfo, subset) => {
-        let mask = ringInfo.inkedMask;
-        for (let position = 0; position < 8; position++) {
-          const bit = ringInfo.openBitAt[position];
-          if (bit >= 0 && (subset >> bit & 1) === 1) mask |= 1 << position;
-        }
-        return mask;
-      };
-      let canFill = 0;
-      let canEmpty = 0;
+      const values = new Uint8Array(unionCount);
+      const allowed = new Uint8Array(unionCount);
       let anyFits = false;
-      for (let subset = 0; subset < 1 << openCount; subset++) {
-        let coversBlock = false;
-        for (const block of candidateBlocks) {
-          let allInked = true;
-          for (const j of block.open) if ((subset >> j & 1) === 0) allInked = false;
-          if (allInked) {
-            coversBlock = true;
-            break;
+      let combinations = 0;
+      for (const firstOption of firstOptions) {
+        const matches = byKey.get(sharedKey(firstOption, (pair) => pair[0]));
+        if (!matches) continue;
+        for (const secondOption of matches) {
+          if (++combinations > PAIR_COMBINATION_LIMIT) break;
+          values.fill(0);
+          for (let position = 0; position < 8; position++) {
+            const firstIndexAt = firstAt[position];
+            if (firstIndexAt >= 0) values[firstIndexAt] = optionBit(firstOption, position);
+            const secondIndexAt = secondAt[position];
+            if (secondIndexAt >= 0) values[secondIndexAt] = optionBit(secondOption, position);
           }
+          let fits = true;
+          for (const block of blocks) {
+            if (block.every((index) => values[index] !== EMPTY_BIT)) {
+              fits = false;
+              break;
+            }
+          }
+          if (!fits) continue;
+          anyFits = true;
+          for (let index = 0; index < unionCount; index++) allowed[index] = allowed[index] | values[index];
         }
-        if (coversBlock) continue;
-        if (RUNS[maskOf(firstRingInfo, subset)] !== firstClueValue || RUNS[maskOf(secondRingInfo, subset)] !== secondClueValue) continue;
-        anyFits = true;
-        canFill |= subset;
-        canEmpty |= ~subset & (1 << openCount) - 1;
+        if (combinations > PAIR_COMBINATION_LIMIT) break;
       }
+      if (combinations > PAIR_COMBINATION_LIMIT) continue;
       if (!anyFits) {
         state.failure = { rule: "pair", cells: [firstClue, secondClue] };
         return true;
       }
-      for (let j = 0; j < openCount; j++) {
-        const cell = openCells[j];
-        if ((canFill >> j & 1) === 0) {
-          if (narrow(state, cell, EMPTY_BIT, "pair", [firstClue, secondClue], emit)) changed = true;
-        } else if ((canEmpty >> j & 1) === 0) {
-          if (narrow(state, cell, ANY_INK_BITS, "pair", [firstClue, secondClue], emit)) changed = true;
-        }
+      for (let index = 0; index < unionCount; index++) {
+        if (narrow(state, unionCells[index], allowed[index], "pair", [firstClue, secondClue], emit)) changed = true;
         if (state.failure) return true;
       }
     }
   }
   return changed;
 };
-const BASIC_RULES = [ruleBlock, ruleAdjacent, ruleClue, ruleLink];
+const isSingle = (domain) => domain === EMPTY_BIT || domain === INK_A_BIT || domain === INK_B_BIT;
+const BASIC_RULES = [ruleBlock, ruleClue, ruleLink];
 function propagate(state, rules = BASIC_RULES) {
   for (let guard = 0; guard < 400; guard++) {
     let changed = false;
@@ -541,16 +570,6 @@ function satisfiesRules(puzzle, cells) {
     if (fixedValue === FIXED_EMPTY && value !== 0) return false;
   }
   for (const block of geometry.blocks) if (block.every((cell) => cells[cell] !== 0)) return false;
-  if (puzzle.inks === 2) {
-    for (let i = 0; i < geometry.cellCount; i++) {
-      const value = cells[i];
-      if (value === 0) continue;
-      for (const neighbour of geometry.neighbours[i]) {
-        const neighbourValue = cells[neighbour];
-        if (neighbourValue !== 0 && neighbourValue !== value) return false;
-      }
-    }
-  }
   for (let colour = 1; colour <= puzzle.inks; colour++) {
     let hasColour = false;
     for (let i = 0; i < geometry.cellCount; i++) if (cells[i] === colour) hasColour = true;
@@ -559,9 +578,21 @@ function satisfiesRules(puzzle, cells) {
   }
   for (let i = 0; i < geometry.cellCount; i++) {
     const clueValue = puzzle.clues[i];
-    if (clueValue >= 0 && groupsAround(geometry, i, (cell) => cells[cell] !== 0) !== clueValue) return false;
+    if (clueValue < 0) continue;
+    if (puzzle.inks === 1) {
+      if (runCodeAround(geometry, i, (cell) => cells[cell] !== 0) !== clueValue) return false;
+    } else {
+      if (runCodeAround(geometry, i, (cell) => cells[cell] === INK_A) !== clueValue) return false;
+      if (runCodeAround(geometry, i, (cell) => cells[cell] === INK_B) !== puzzle.cluesB[i]) return false;
+    }
   }
   return true;
+}
+function boardDomain(puzzle, value) {
+  if (value === INK_A) return INK_A_BIT;
+  if (value === INK_B) return INK_B_BIT;
+  if (isMark(value)) return EMPTY_BIT;
+  return puzzle.inks === 2 ? EMPTY_BIT | INK_A_BIT | INK_B_BIT : EMPTY_BIT | INK_A_BIT;
 }
 const inkOnly = (board) => board.cells.map((value) => isInk(value) ? value : 0);
 function isSolved(puzzle, board) {
@@ -572,45 +603,9 @@ function findConflicts(puzzle, board) {
   const badCells = /* @__PURE__ */ new Set();
   const cells = board.cells;
   for (const block of geometry.blocks) if (block.every((cell) => isInk(cells[cell]))) for (const cell of block) badCells.add(cell);
-  if (puzzle.inks === 2) {
-    for (let i = 0; i < geometry.cellCount; i++) {
-      const value = cells[i];
-      if (!isInk(value)) continue;
-      for (const neighbour of geometry.neighbours[i]) {
-        const neighbourValue = cells[neighbour];
-        if (isInk(neighbourValue) && neighbourValue !== value) {
-          badCells.add(i);
-          badCells.add(neighbour);
-        }
-      }
-    }
-  }
-  for (let i = 0; i < geometry.cellCount; i++) {
-    const clueValue = puzzle.clues[i];
-    if (clueValue < 0) continue;
-    const ring = geometry.ring[i];
-    let inkedMask = 0;
-    const openPositions = [];
-    for (let position = 0; position < 8; position++) {
-      const cell = ring[position];
-      if (cell < 0) continue;
-      const value = cells[cell];
-      if (isInk(value)) inkedMask |= 1 << position;
-      else if (value === BLANK) openPositions.push(position);
-    }
-    let possible = false;
-    for (let subset = 0; subset < 1 << openPositions.length && !possible; subset++) {
-      let mask = inkedMask;
-      for (let j = 0; j < openPositions.length; j++) if (subset >> j & 1) mask |= 1 << openPositions[j];
-      if (RUNS[mask] === clueValue) possible = true;
-    }
-    if (!possible) {
-      badCells.add(i);
-      for (let position = 0; position < 8; position++) {
-        const cell = ring[position];
-        if (cell >= 0 && isInk(cells[cell])) badCells.add(cell);
-      }
-    }
+  for (const clueCell of brokenClues(puzzle, board)) {
+    badCells.add(clueCell);
+    for (const cell of geometry.ring[clueCell]) if (cell >= 0 && isInk(cells[cell])) badCells.add(cell);
   }
   for (let colour = INK_A; colour <= puzzle.inks; colour++) {
     const reachable = (cell) => cells[cell] === colour || cells[cell] === BLANK;
@@ -632,6 +627,16 @@ function findConflicts(puzzle, board) {
     for (const cell of inkCells) if (!seen[cell]) badCells.add(cell);
   }
   return [...badCells].sort((a, block) => a - block);
+}
+function brokenClues(puzzle, board) {
+  const geometry = boardGeometry(puzzle.n);
+  const broken = [];
+  const domainOf = (cell) => boardDomain(puzzle, board.cells[cell]);
+  for (let i = 0; i < geometry.cellCount; i++) {
+    if (puzzle.clues[i] < 0) continue;
+    if (clueOptions(puzzle, geometry, i, domainOf).length === 0) broken.push(i);
+  }
+  return broken;
 }
 function findWrongCells(puzzle, board) {
   const wrong = [];
@@ -733,23 +738,27 @@ function portRow(ribbonSeed, boardIndex, inks, size) {
   const row = new Array(size).fill(0);
   if (inks === 1) {
     const runLength = random.chance(0.4) ? 2 : 1;
-    const start = random.nextInt(size - runLength + 1);
-    for (let col = start; col < start + runLength; col++) row[col] = 1;
+    const start2 = random.nextInt(size - runLength + 1);
+    for (let col = start2; col < start2 + runLength; col++) row[col] = 1;
     return row;
   }
   const mirrored = new SeededRandom(mixSeed("ribbon-side", ribbonSeed)).chance(0.5);
-  const half = Math.floor((size - 1) / 2);
-  const inkAColumn = random.nextInt(half);
-  const inkBColumn = size - 1 - random.nextInt(half);
-  row[mirrored ? size - 1 - inkAColumn : inkAColumn] = 1;
-  row[mirrored ? size - 1 - inkBColumn : inkBColumn] = 2;
+  const left = random.nextInt(size - 2);
+  const right = left + 2 + random.nextInt(size - 2 - left);
+  const leftWide = left + 2 < right && random.chance(0.3);
+  const rightWide = right + 1 < size && random.chance(0.3);
+  const columnsOf = (first, wide) => wide ? [first, first + 1] : [first];
+  const leftColumns = columnsOf(left, leftWide);
+  const rightColumns = columnsOf(right, rightWide);
+  for (const col of leftColumns) row[mirrored ? size - 1 - col : col] = 1;
+  for (const col of rightColumns) row[mirrored ? size - 1 - col : col] = 2;
   return row;
 }
 const valueOf = (domain) => domain === INK_A_BIT ? 1 : domain === INK_B_BIT ? 2 : 0;
-function solve(start, puzzle, limit = 2, rules = BASIC_RULES, maxNodes = 2e5) {
+function solve(start2, puzzle, limit = 2, rules = BASIC_RULES, maxNodes = 2e5) {
   const solutions = [];
   let nodes = 0;
-  const geometry = start.geometry;
+  const geometry = start2.geometry;
   const weight = new Int32Array(geometry.cellCount);
   for (let i = 0; i < geometry.cellCount; i++) {
     if (puzzle.clues[i] >= 0) {
@@ -789,10 +798,10 @@ function solve(start, puzzle, limit = 2, rules = BASIC_RULES, maxNodes = 2e5) {
       if (solutions.length >= limit || nodes > maxNodes) return;
     }
   };
-  search(start.clone());
+  search(start2.clone());
   return { solutions, nodes };
 }
-const GENERATOR_VERSION = 1;
+const GENERATOR_VERSION = 3;
 const TIERS = {
   easy: { removeWith: 0, needs: (result) => result.stage === 0, inkFraction: 0.42 },
   medium: { removeWith: 1, needs: (result) => result.stage === 1, inkFraction: 0.42 },
@@ -808,13 +817,12 @@ function growSolution(random, spec) {
     if (fixed[i] === GIVEN_A) solution[i] = 1;
     if (fixed[i] === GIVEN_B) solution[i] = 2;
   }
+  const bottomStart = cellCount - size;
+  const settled = (i) => fixed[i] !== FREE || spec.bottomRow !== null && i >= bottomStart;
+  if (spec.bottomRow) spec.bottomRow.forEach((value, col) => solution[bottomStart + col] = value);
   const isFreeOrGiven = (i) => fixed[i] === FREE || fixed[i] === GIVEN_A || fixed[i] === GIVEN_B;
-  const canPlace = (i, colour) => {
-    if (solution[i] !== 0 || fixed[i] !== FREE) return false;
-    for (const neighbour of geometry.neighbours[i]) {
-      const neighbourValue = solution[neighbour];
-      if (neighbourValue !== 0 && neighbourValue !== colour) return false;
-    }
+  const canPlace = (i, _colour) => {
+    if (solution[i] !== 0 || settled(i)) return false;
     for (const blockId of geometry.blocksOf[i]) {
       let inkedCells = 0;
       for (const cell of geometry.blocks[blockId]) if (cell !== i && solution[cell] !== 0) inkedCells++;
@@ -822,11 +830,11 @@ function growSolution(random, spec) {
     }
     return true;
   };
-  const usableCount = [...Array(cellCount).keys()].filter((i) => fixed[i] !== FIXED_EMPTY).length;
+  const usableCount = [...Array(cellCount).keys()].filter((i) => !settled(i)).length + size;
   const targetEach = Math.max(4, Math.round(usableCount * TIERS[spec.difficulty].inkFraction * (0.9 + random.nextFloat() * 0.25) / inks));
   for (let colour = 1; colour <= inks; colour++) {
     if (!solution.includes(colour)) {
-      const starts = [...Array(cellCount).keys()].filter((i) => canPlace(i, colour) && !(colour === 2 && geometry.neighbours[i].some((neighbour) => solution[neighbour] === 1)));
+      const starts = [...Array(cellCount).keys()].filter((i) => canPlace(i));
       if (starts.length === 0) return null;
       solution[random.pickOne(starts)] = colour;
     }
@@ -836,38 +844,55 @@ function growSolution(random, spec) {
       const route = connect(random, spec, solution, pieces, colour, canPlace);
       if (!route) return null;
       for (const cell of route) {
-        if (!canPlace(cell, colour)) return null;
+        if (!canPlace(cell)) return null;
         solution[cell] = colour;
       }
     }
-    let count = solution.filter((value) => value === colour).length;
-    for (let guard = 0; guard < cellCount * 6 && count < targetEach; guard++) {
-      const options = [];
-      for (let i = 0; i < cellCount; i++) {
-        if (solution[i] !== colour) continue;
-        for (const neighbour of geometry.neighbours[i]) {
-          if (!canPlace(neighbour, colour) || !isFreeOrGiven(neighbour)) continue;
-          let touching = 0;
-          for (const nextNeighbour of geometry.neighbours[neighbour]) if (solution[nextNeighbour] === colour) touching++;
-          options.push({ cell: neighbour, weight: touching === 1 ? 4 : 1 });
-        }
-      }
-      if (options.length === 0) break;
-      const total = options.reduce((sum, option) => sum + option.weight, 0);
-      let remaining = random.nextFloat() * total;
-      let chosen = options[0];
-      for (const option of options) {
-        remaining -= option.weight;
-        if (remaining <= 0) {
-          chosen = option;
-          break;
-        }
-      }
-      solution[chosen.cell] = colour;
-      count++;
-    }
-    if (count < Math.min(targetEach, 4)) return null;
   }
+  const grow = (colour) => {
+    const options = [];
+    for (let i = 0; i < cellCount; i++) {
+      if (solution[i] !== colour) continue;
+      for (const neighbour of geometry.neighbours[i]) {
+        if (!canPlace(neighbour) || !isFreeOrGiven(neighbour)) continue;
+        let touching = 0;
+        let touchingOther = 0;
+        for (const nextNeighbour of geometry.neighbours[neighbour]) {
+          if (solution[nextNeighbour] === colour) touching++;
+          else if (solution[nextNeighbour] !== 0) touchingOther++;
+        }
+        options.push({ cell: neighbour, weight: (touching === 1 ? 4 : 1) * (touchingOther > 0 ? 5 : 1) });
+      }
+    }
+    if (options.length === 0) return false;
+    const total = options.reduce((sum, option) => sum + option.weight, 0);
+    let remaining = random.nextFloat() * total;
+    let chosen = options[0];
+    for (const option of options) {
+      remaining -= option.weight;
+      if (remaining <= 0) {
+        chosen = option;
+        break;
+      }
+    }
+    solution[chosen.cell] = colour;
+    return true;
+  };
+  const counts = new Array(inks + 1).fill(0);
+  for (const value of solution) if (value > 0) counts[value] = counts[value] + 1;
+  const stuck = new Array(inks + 1).fill(false);
+  for (let guard = 0; guard < cellCount * 6 * inks; guard++) {
+    let any = false;
+    for (let colour = 1; colour <= inks; colour++) {
+      if (stuck[colour] || counts[colour] >= targetEach) continue;
+      if (grow(colour)) {
+        counts[colour] = counts[colour] + 1;
+        any = true;
+      } else stuck[colour] = true;
+    }
+    if (!any) break;
+  }
+  for (let colour = 1; colour <= inks; colour++) if (counts[colour] < Math.min(targetEach, 4)) return null;
   return solution;
 }
 function pieceList(size, solution, colour) {
@@ -943,21 +968,24 @@ function buildPuzzle(spec, random) {
     return null;
   }
   const clues = new Array(cellCount).fill(-1);
+  const cluesB = new Array(cellCount).fill(-1);
   for (let i = 0; i < cellCount; i++) {
-    if (solution[i] === 0 && spec.fixed[i] === FREE) clues[i] = groupsAround(geometry, i, (cell) => solution[cell] !== 0);
-  }
-  const fixed = spec.fixed.slice();
-  const shape = { n: size, inks, clues, fixed };
-  for (let colour = 1; colour <= inks; colour++) {
-    if (!fixed.some((fixedValue) => fixedValue === (colour === 1 ? GIVEN_A : GIVEN_B))) {
-      const cells = [...Array(cellCount).keys()].filter((i) => solution[i] === colour);
-      fixed[random.pickOne(cells)] = colour === 1 ? GIVEN_A : GIVEN_B;
+    if (solution[i] !== 0 || spec.fixed[i] !== FREE) continue;
+    if (spec.bottomRow && i >= cellCount - size) continue;
+    if (inks === 1) {
+      clues[i] = runCodeAround(geometry, i, (cell) => solution[cell] !== 0);
+      cluesB[i] = 0;
+    } else {
+      clues[i] = runCodeAround(geometry, i, (cell) => solution[cell] === 1);
+      cluesB[i] = runCodeAround(geometry, i, (cell) => solution[cell] === 2);
     }
   }
+  const fixed = spec.fixed.slice();
+  const shape = { n: size, inks, clues, cluesB, fixed };
   for (let repair = 0; repair < 16; repair++) {
     const solutions = solve(initialState(shape), shape, 2).solutions;
     const alternative = solutions.find((candidate) => candidate.some((value, i) => value !== solution[i]));
-    if (!alternative) break;
+    if (!alternative || !spec.allowGivens) break;
     const cell = alternative.findIndex((value, i) => value !== solution[i] && solution[i] !== 0 && fixed[i] === FREE);
     if (cell < 0) break;
     fixed[cell] = solution[cell] === 1 ? GIVEN_A : GIVEN_B;
@@ -978,11 +1006,15 @@ function buildPuzzle(spec, random) {
   };
   for (const item of removable) {
     const keepClue = clues[item.cell];
+    const keepClueB = cluesB[item.cell];
     const keepFixed = fixed[item.cell];
-    if (item.kind === "clue") clues[item.cell] = -1;
-    else fixed[item.cell] = FREE;
+    if (item.kind === "clue") {
+      clues[item.cell] = -1;
+      cluesB[item.cell] = -1;
+    } else fixed[item.cell] = FREE;
     if (!accepts()) {
       clues[item.cell] = keepClue;
+      cluesB[item.cell] = keepClueB;
       fixed[item.cell] = keepFixed;
     }
   }
@@ -990,18 +1022,19 @@ function buildPuzzle(spec, random) {
   if (!result.solved) {
     return null;
   }
-  if (!tier.needs(result)) {
+  if (!spec.relaxed && !tier.needs(result)) {
     return null;
   }
   if (!hasUniqueSolution(shape, solution)) return null;
   return {
-    v: 1,
+    v: PUZZLE_FORMAT,
     seed: spec.seed,
     difficulty: spec.difficulty,
     variant: inks === 2 ? "two" : "one",
     n: size,
     inks,
     clues,
+    cluesB,
     fixed,
     solution,
     score: result.score
@@ -1013,23 +1046,22 @@ function generateInkPuzzle(difficulty, seed, variant) {
   const ribbon = index !== void 0;
   const size = ribbon ? RIBBON_SIZE : SIZES[difficulty];
   const fixed = new Array(size * size).fill(FREE);
+  let bottomRow = null;
   if (ribbon) {
     const boardIndex = Number(index);
-    const layPorts = (row, ports) => {
-      for (let col = 0; col < size; col++) fixed[row * size + col] = ports[col] === 1 ? GIVEN_A : ports[col] === 2 ? GIVEN_B : FIXED_EMPTY;
-    };
-    if (boardIndex > 0) layPorts(0, portRow(seed, boardIndex - 1, inks, size));
-    layPorts(size - 1, portRow(seed, boardIndex, inks, size));
-  }
-  const spec = { difficulty, seed, inks, size, fixed };
-  const seedRandom = new SeededRandom(mixSeed("inkflow", GENERATOR_VERSION, kind ?? "one", difficulty, seed, ribbon ? index : ""));
-  let best = null;
-  for (let attempt = 0; attempt < 400; attempt++) {
-    const puzzle = buildPuzzle(spec, seedRandom.fork());
-    if (puzzle) {
-      best = puzzle;
-      break;
+    if (boardIndex > 0) {
+      const ports = portRow(seed, boardIndex - 1, inks, size);
+      for (let col = 0; col < size; col++) fixed[col] = ports[col] === 1 ? GIVEN_A : ports[col] === 2 ? GIVEN_B : FIXED_EMPTY;
     }
+    bottomRow = portRow(seed, boardIndex, inks, size);
+  }
+  const spec = { difficulty, seed, inks, size, fixed, bottomRow, allowGivens: !ribbon };
+  const version = inks === 2 ? GENERATOR_VERSION : 2;
+  const seedRandom = new SeededRandom(mixSeed("inkflow", version, kind ?? "one", difficulty, seed, ribbon ? index : ""));
+  let best = null;
+  const relaxedAfter = ribbon ? 120 : 400;
+  for (let attempt = 0; attempt < relaxedAfter + 200 && !best; attempt++) {
+    best = buildPuzzle(attempt < relaxedAfter ? spec : { ...spec, relaxed: true }, seedRandom.fork());
   }
   if (!best) throw new Error(`Inkflow: could not make a ${difficulty} puzzle for seed ${seed}`);
   if (ribbon) best.variant = kind ?? "one";
@@ -1038,37 +1070,52 @@ function generateInkPuzzle(difficulty, seed, variant) {
 function stateFromBoard(puzzle, board) {
   const cellCount = puzzle.n * puzzle.n;
   const domains = new Uint8Array(cellCount);
-  const openDomain = puzzle.inks === 2 ? EMPTY_BIT | ANY_INK_BITS : EMPTY_BIT | INK_A_BIT;
   for (let i = 0; i < cellCount; i++) {
-    const value = board.cells[i];
     if (puzzle.clues[i] >= 0 || puzzle.fixed[i] === FIXED_EMPTY) domains[i] = EMPTY_BIT;
     else if (puzzle.fixed[i] === GIVEN_A) domains[i] = INK_A_BIT;
     else if (puzzle.fixed[i] === GIVEN_B) domains[i] = INK_B_BIT;
-    else if (value === INK_A) domains[i] = INK_A_BIT;
-    else if (value === INK_B) domains[i] = INK_B_BIT;
-    else if (value === DOT) domains[i] = EMPTY_BIT;
-    else domains[i] = openDomain;
+    else domains[i] = boardDomain(puzzle, board.cells[i]);
   }
   return new State(puzzle, domains);
 }
 const cellName = (size, cell) => `row ${Math.floor(cell / size) + 1}, column ${cell % size + 1}`;
 const inkName = (colour) => colour === 2 ? "second ink" : "first ink";
-function groupsWord(count) {
-  return count === 1 ? "1 group" : `${count} groups`;
+const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight"];
+const countWord = (count) => NUMBER_WORDS[count] ?? String(count);
+const clueText = (code) => code <= 0 ? "0" : clueRuns(code).join(" ");
+function runsPhrase(code) {
+  const runs = clueRuns(code);
+  if (runs.length === 0) return "no ink at all";
+  if (runs.length === 1 && runs[0] === 8) return "all eight cells inked";
+  const part = (length) => length === 1 ? "a single cell" : `a run of ${countWord(length)}`;
+  if (runs.length === 1) return `one unbroken ${part(runs[0]).replace(/^a /, "")}`;
+  if (runs.every((length) => length === 1)) return `${countWord(runs.length)} single cells, none touching`;
+  const parts = runs.map((length, index) => index === 0 ? part(length) : `a separate ${part(length).replace(/^a /, "")}`);
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
+function clueLabel(puzzle, clueCell) {
+  const where = cellName(puzzle.n, clueCell);
+  if (puzzle.inks === 1) return `the ${clueText(puzzle.clues[clueCell])} at ${where}`;
+  return `the numbers at ${where}`;
+}
+function clueDemand(puzzle, clueCell) {
+  const first = puzzle.clues[clueCell];
+  if (puzzle.inks === 1) return `needs ${runsPhrase(first)} among its eight neighbours`;
+  const second = puzzle.cluesB[clueCell];
+  return `ask for ${runsPhrase(first)} of the first ink and ${runsPhrase(second)} of the second ink among the eight cells around them`;
+}
+const inkTotal = (code) => clueRuns(code).reduce((sum, length) => sum + length, 0);
 function failReason(puzzle, rule, cells) {
   switch (rule) {
     case "block":
       return "a 2×2 block of ink would be filled in, which is not allowed";
-    case "adjacent":
-      return "the two inks would touch";
     case "link":
       return "some ink would be cut off from the rest of its shape";
     case "pair":
       return "two neighbouring numbers could not both be right";
     case "clue": {
       const clueCell = cells[0];
-      return `the ${puzzle.clues[clueCell]} at ${cellName(puzzle.n, clueCell)} could no longer have exactly ${groupsWord(puzzle.clues[clueCell])} of ink around it`;
+      return `${clueLabel(puzzle, clueCell)} ${clueDemand(puzzle, clueCell)}, and that could no longer fit`;
     }
     default:
       return "the rules could no longer be met";
@@ -1086,49 +1133,56 @@ function deductionsBy(rule, state, board, puzzle) {
   rule(probe, emit);
   return deductions;
 }
-function explain(puzzle, board, deduction) {
+function becomesWhat(puzzle, deduction) {
+  if (deduction.to === "empty") return "empty";
+  if (puzzle.inks === 1 || deduction.colour === 0) return "ink";
+  return `the ${inkName(deduction.colour)}`;
+}
+function explainClue(puzzle, state, deduction) {
   const size = puzzle.n;
   const geometry = boardGeometry(size);
+  const clueCell = deduction.reasonCells[0];
   const where = cellName(size, deduction.cell);
-  const becomesInk = deduction.to === "ink";
+  const label = clueLabel(puzzle, clueCell);
+  const capital = label.charAt(0).toUpperCase() + label.slice(1);
+  const first = puzzle.clues[clueCell];
+  const second = puzzle.inks === 2 ? puzzle.cluesB[clueCell] : 0;
+  const general = "A number lists the lengths of the unbroken runs of ink in the eight cells around it, and separate runs need an empty cell between them.";
+  if (first === 0 && second === 0) return `A 0 means none of the eight cells around it hold ink. ${capital} is a 0, so ${where} stays empty.`;
+  const ring = geometry.ring[clueCell].filter((cell) => cell >= 0);
+  const domains = state.domains;
+  const inked = ring.filter((cell) => domains[cell] & ~EMPTY_BIT && (domains[cell] & EMPTY_BIT) === 0).length;
+  const open = ring.filter((cell) => domains[cell] & EMPTY_BIT && domains[cell] & ~EMPTY_BIT).length;
+  const needed = inkTotal(first) + inkTotal(second);
+  if (deduction.to === "empty" && inked === needed) {
+    return `${general} ${capital} ${puzzle.inks === 1 ? "needs" : "need"} ${countWord(needed)} inked ${needed === 1 ? "cell" : "cells"} in all, and ${needed === 1 ? "it is" : "all of them are"} already there, so every other cell around ${puzzle.inks === 1 ? "it" : "them"}, including ${where}, stays empty.`;
+  }
+  if (deduction.to === "ink" && inked + open === needed) {
+    return `${general} ${capital} ${puzzle.inks === 1 ? "needs" : "need"} ${countWord(needed)} inked ${needed === 1 ? "cell" : "cells"} in all, and only ${countWord(inked + open)} of the cells around ${puzzle.inks === 1 ? "it" : "them"} can still hold ink, so they all must: ${where} is ${becomesWhat(puzzle, deduction)}.`;
+  }
+  const options = clueOptions(state.shape, geometry, clueCell, (cell) => domains[cell]).length;
+  const fits = options === 1 ? "only one arrangement of the cells around it still fits what is on the board" : `${countWord(options)} arrangements of the cells around it still fit what is on the board`;
+  const every = options === 1 ? "it" : "every one of them";
+  const verdict = deduction.to === "empty" ? `leaves ${where} empty` : `puts ${becomesWhat(puzzle, deduction) === "ink" ? "ink" : becomesWhat(puzzle, deduction)} on ${where}`;
+  return `${general} ${capital} ${clueDemand(puzzle, clueCell)}. Of all the ways to place that, ${fits}, and ${every} ${verdict}.`;
+}
+function explain(puzzle, state, deduction) {
+  const size = puzzle.n;
+  const where = cellName(size, deduction.cell);
   switch (deduction.rule) {
     case "block":
-      return `Three of these four cells are already ink, so ${where} must stay empty: a 2×2 block of ink is not allowed.`;
-    case "adjacent": {
-      const inkedNeighbour = deduction.reasonCells[0];
-      return `${where} touches the ${inkName(board.cells[inkedNeighbour] === INK_B ? 2 : 1)}, and the two inks may never touch. ${becomesInk ? "It has to be ink of the other kind." : "It must stay empty."}`;
-    }
-    case "clue": {
-      const clueCell = deduction.reasonCells[0];
-      const clueValue = puzzle.clues[clueCell];
-      if (clueValue === 0) return `A 0 means no ink in any of the eight cells around it, so ${where} stays empty.`;
-      const ring = geometry.ring[clueCell];
-      let known = 0;
-      let unknown = 0;
-      let ownPosition = -1;
-      for (let position = 0; position < 8; position++) {
-        const ringCell = ring[position];
-        if (ringCell < 0) continue;
-        if (ringCell === deduction.cell) ownPosition = position;
-        else if (isInk(board.cells[ringCell]) || puzzle.fixed[ringCell] === GIVEN_A || puzzle.fixed[ringCell] === GIVEN_B) known |= 1 << position;
-        else if (board.cells[ringCell] === BLANK && puzzle.clues[ringCell] < 0 && puzzle.fixed[ringCell] === 0) unknown++;
-      }
-      if (unknown === 0 && ownPosition >= 0) {
-        const withInk = RUNS[known | 1 << ownPosition];
-        const without = RUNS[known];
-        return becomesInk ? `Around the ${clueValue} at ${cellName(size, clueCell)}, the other cells make ${groupsWord(without)} without ${where}, but ${groupsWord(withInk)} with it. The number says ${clueValue}, so ${where} must be ink.` : `Around the ${clueValue} at ${cellName(size, clueCell)}, the other cells make ${groupsWord(without)}. Ink at ${where} would make ${groupsWord(withInk)}, but the number says ${clueValue}, so it stays empty.`;
-      }
-      return becomesInk ? `Look at the ${clueValue} at ${cellName(size, clueCell)}: however the other cells around it turn out, ${where} has to be ink or the ring could not hold exactly ${groupsWord(clueValue)}.` : `Look at the ${clueValue} at ${cellName(size, clueCell)}: ink at ${where} would make it impossible for the ring to hold exactly ${groupsWord(clueValue)}, so it stays empty.`;
-    }
+      return `Ink may never fill a 2×2 square. Three cells of the square next to ${where} are already ink, so ${where} must stay empty.`;
+    case "clue":
+      return explainClue(puzzle, state, deduction);
     case "link":
-      return deduction.detail === "bridge" ? `Every route between the ink ${cellName(size, deduction.reasonCells[0])} and the ink ${cellName(size, deduction.reasonCells[1] ?? deduction.reasonCells[0])} goes through ${where}, and all the ink must form one shape, so it must be ink.` : `Ink at ${where} could never be joined to the rest of the shape, so it stays empty.`;
+      return deduction.detail === "bridge" ? `All the ink of a colour must be one connected shape. Every route between the ink at ${cellName(size, deduction.reasonCells[0])} and the ink at ${cellName(size, deduction.reasonCells[1] ?? deduction.reasonCells[0])} passes through ${where}, so it must be ${becomesWhat(puzzle, deduction)}.` : `All the ink of a colour must be one connected shape. Ink at ${where} would be walled in by empty cells and could never join the rest, so it stays empty.`;
     case "pair": {
       const firstClue = deduction.reasonCells[0];
       const secondClue = deduction.reasonCells[1];
-      return `Read the ${puzzle.clues[firstClue]} at ${cellName(size, firstClue)} and the ${puzzle.clues[secondClue]} at ${cellName(size, secondClue)} together: only one arrangement of the cells around them gives both numbers, and it needs ${where} to be ${becomesInk ? "ink" : "empty"}.`;
+      return `Two numbers close together share some of their neighbours, so each limits the other. ${clueLabel(puzzle, firstClue).replace(/^t/, "T")} and ${clueLabel(puzzle, secondClue)} can only both be shown in ways that make ${where} ${becomesWhat(puzzle, deduction)}.`;
     }
     default:
-      return `${where} must be ${becomesInk ? "ink" : "empty"}.`;
+      return `${where} must be ${becomesWhat(puzzle, deduction)}.`;
   }
 }
 function probeHint(puzzle, board, state) {
@@ -1146,7 +1200,7 @@ function probeHint(puzzle, board, state) {
       const remaining = domain & ~option;
       const settles = remaining === EMPTY_BIT ? "empty" : (remaining & EMPTY_BIT) === 0 ? "ink" : null;
       return {
-        text: `Try ${cellName(puzzle.n, cell)} as ${tried}, and follow what that forces: ${failReason(puzzle, failure.rule, failure.cells)}. So it cannot be ${tried}${settles ? `; it must be ${settles}` : ""}.`,
+        text: `No single rule settles a cell now, so try one. Suppose ${cellName(puzzle.n, cell)} were ${tried} and follow what that forces: ${failReason(puzzle, failure.rule, failure.cells)}. So it cannot be ${tried}${settles ? `; it must be ${settles}` : ""}.`,
         tone: "info",
         targets: [cell],
         related: failure.cells.filter((failedCell) => failedCell !== cell).slice(0, 4),
@@ -1156,38 +1210,52 @@ function probeHint(puzzle, board, state) {
   }
   return null;
 }
-function inkHint(puzzle, board) {
+function mistakeHint(puzzle, board) {
   const size = puzzle.n;
-  const conflicts = findConflicts(puzzle, board);
-  const wrong = findWrongCells(puzzle, board);
-  if (conflicts.length > 0) {
+  const geometry = boardGeometry(size);
+  const cells = board.cells;
+  for (const block of geometry.blocks) {
+    if (block.every((cell) => isInk(cells[cell]))) {
+      return { text: "Ink may never fill a 2×2 square, and these four cells are all ink. At least one of them has to be cleared.", tone: "warn", targets: block.slice(), related: [] };
+    }
+  }
+  const broken = brokenClues(puzzle, board)[0];
+  if (broken !== void 0) {
+    const ring = geometry.ring[broken].filter((cell) => cell >= 0);
+    const label = clueLabel(puzzle, broken);
+    const firstNow = runCodeAround(geometry, broken, (cell) => puzzle.inks === 1 ? isInk(cells[cell]) : cells[cell] === INK_A);
+    const now = puzzle.inks === 1 ? ` Right now the ink around it reads ${clueText(firstNow)}.` : "";
     return {
-      text: "Something on the board breaks a rule. The highlighted cells are where; undo or clear one of your marks there.",
+      text: `${label.charAt(0).toUpperCase() + label.slice(1)} ${clueDemand(puzzle, broken)}, and the marks around ${puzzle.inks === 1 ? "it" : "them"} can no longer give that.${now} Check the highlighted cells.`,
       tone: "warn",
-      targets: conflicts,
-      related: []
+      targets: [broken],
+      related: ring.filter((cell) => isInk(cells[cell]) || isMark(cells[cell]))
     };
   }
+  const wrong = findWrongCells(puzzle, board);
   if (wrong.length > 0) {
     const cell = wrong[0];
-    const value = board.cells[cell];
-    return {
-      text: value === DOT ? `The mark at ${cellName(size, cell)} is wrong: that cell has ink in the solution.` : `The ink at ${cellName(size, cell)} is wrong: that cell is empty in the solution${puzzle.inks === 2 && puzzle.solution[cell] !== 0 ? " or has the other ink" : ""}.`,
-      tone: "warn",
-      targets: [cell],
-      related: []
-    };
+    const value = cells[cell];
+    const correct = puzzle.solution[cell];
+    const text = value === DOT ? `The X at ${cellName(size, cell)} is wrong: that cell holds ${puzzle.inks === 2 ? `the ${inkName(correct)}` : "ink"} in the solution. Clear it before going on, or later deductions will go astray.` : correct === 0 ? `The ink at ${cellName(size, cell)} is wrong: that cell is empty in the solution. Clear it before going on, or later deductions will go astray.` : `The ink at ${cellName(size, cell)} is the wrong colour: it should be the ${inkName(correct)}.`;
+    return { text, tone: "warn", targets: [cell], related: [] };
   }
+  return null;
+}
+function inkHint(puzzle, board) {
+  const size = puzzle.n;
+  const mistake = mistakeHint(puzzle, board);
+  if (mistake) return mistake;
   const state = stateFromBoard(puzzle, board);
   if (!propagateIsConsistent(state)) return null;
-  const order = [ruleBlock, ruleAdjacent, ruleClue, ruleLink, rulePair];
+  const order = [ruleBlock, ruleClue, ruleLink, rulePair];
   for (const rule of order) {
     const candidates = deductionsBy(rule, state, board, puzzle);
     candidates.sort((first, second) => (first.colour !== 0 || first.to === "empty" ? 0 : 1) - (second.colour !== 0 || second.to === "empty" ? 0 : 1) || first.cell - second.cell);
     const deduction = candidates[0];
     if (deduction) {
       return {
-        text: explain(puzzle, board, deduction),
+        text: explain(puzzle, state, deduction),
         tone: "info",
         targets: [deduction.cell],
         related: deduction.reasonCells.filter((reasonCell) => reasonCell !== deduction.cell),
@@ -1222,9 +1290,10 @@ function inkReveal(puzzle, board) {
     const hint = inkHint(puzzle, board);
     if (hint && hint.tone === "info" && hint.targets.length === 1) cell = hint.targets[0];
   }
+  const settled = (i) => isInk(board.cells[i]) || board.cells[i] === DOT;
   if (cell === void 0) {
     for (let i = 0; i < cellCount; i++) {
-      if (board.cells[i] === BLANK && puzzle.clues[i] < 0 && puzzle.fixed[i] === 0 && puzzle.solution[i] !== 0) {
+      if (!settled(i) && puzzle.clues[i] < 0 && puzzle.fixed[i] === 0 && puzzle.solution[i] !== 0) {
         cell = i;
         break;
       }
@@ -1232,7 +1301,7 @@ function inkReveal(puzzle, board) {
   }
   if (cell === void 0) {
     for (let i = 0; i < cellCount; i++) {
-      if (board.cells[i] === BLANK && puzzle.clues[i] < 0 && puzzle.fixed[i] === 0) {
+      if (!settled(i) && puzzle.clues[i] < 0 && puzzle.fixed[i] === 0) {
         cell = i;
         break;
       }
@@ -1252,13 +1321,30 @@ function assistDots(puzzle, board) {
   }
   return dots;
 }
+function withAutoMarks(puzzle, board, enabled) {
+  const geometry = boardGeometry(puzzle.n);
+  const cells = board.cells.map((value) => value === AUTO_MARK ? BLANK : value);
+  if (enabled) {
+    for (let i = 0; i < geometry.cellCount; i++) {
+      if (puzzle.clues[i] < 0) continue;
+      const inkA = runCodeAround(geometry, i, (cell) => puzzle.inks === 1 ? isInk(cells[cell]) : cells[cell] === INK_A);
+      const inkB = puzzle.inks === 2 ? runCodeAround(geometry, i, (cell) => cells[cell] === INK_B) : 0;
+      if (inkA !== puzzle.clues[i] || puzzle.inks === 2 && inkB !== puzzle.cluesB[i]) continue;
+      for (const cell of geometry.ring[i]) {
+        if (cell >= 0 && cells[cell] === BLANK && puzzle.clues[cell] < 0 && puzzle.fixed[cell] === 0) cells[cell] = AUTO_MARK;
+      }
+    }
+  }
+  return cells.every((value, i) => value === board.cells[i]) ? board : { cells };
+}
+const SETTING_AUTO_X = "autoX";
 const parseNumberArray = (value, length, min, max) => {
   if (!Array.isArray(value) || value.length !== length) return null;
   for (const item of value) if (!isIntegerInRange(item, min, max)) return null;
   return value;
 };
 function parseInkPuzzle(raw) {
-  if (!isPlainObject(raw) || raw.v !== 1) return null;
+  if (!isPlainObject(raw) || raw.v !== PUZZLE_FORMAT) return null;
   const size = raw.n;
   if (!isIntegerInRange(size, 4, 10)) return null;
   const cellCount = size * size;
@@ -1266,12 +1352,19 @@ function parseInkPuzzle(raw) {
   const inks = raw.inks;
   if (inks !== 1 && inks !== 2) return null;
   if (raw.variant !== (inks === 2 ? "two" : "one")) return null;
-  const clues = parseNumberArray(raw.clues, cellCount, -1, 4);
+  const clues = parseNumberArray(raw.clues, cellCount, -1, 8888);
+  const cluesB = parseNumberArray(raw.cluesB, cellCount, -1, 8888);
   const fixed = parseNumberArray(raw.fixed, cellCount, 0, 3);
   const solution = parseNumberArray(raw.solution, cellCount, 0, inks);
-  if (!clues || !fixed || !solution) return null;
+  if (!clues || !cluesB || !fixed || !solution) return null;
+  for (let i = 0; i < cellCount; i++) {
+    const first = clues[i];
+    const second = cluesB[i];
+    if (first < 0 !== second < 0) return null;
+    if (first >= 0 && (!isClueCode(first) || !isClueCode(second) || inks === 1 && second !== 0)) return null;
+  }
   const score = typeof raw.score === "number" && Number.isFinite(raw.score) ? raw.score : 0;
-  const puzzle = { v: 1, n: size, inks, seed: raw.seed, difficulty: raw.difficulty, variant: raw.variant, clues, fixed, solution, score };
+  const puzzle = { v: PUZZLE_FORMAT, n: size, inks, seed: raw.seed, difficulty: raw.difficulty, variant: raw.variant, clues, cluesB, fixed, solution, score };
   return satisfiesRules(puzzle, solution) ? puzzle : null;
 }
 function newInkBoard(puzzle) {
@@ -1286,7 +1379,7 @@ function newInkBoard(puzzle) {
 }
 function parseInkBoard(puzzle, raw) {
   if (!isPlainObject(raw)) return null;
-  const cells = parseNumberArray(raw.cells, puzzle.n * puzzle.n, 0, 3);
+  const cells = parseNumberArray(raw.cells, puzzle.n * puzzle.n, 0, AUTO_MARK);
   if (!cells) return null;
   const defaults = newInkBoard(puzzle);
   const checked = cells.slice();
@@ -1315,16 +1408,22 @@ const inkflowDefinition = {
   boardsEqual,
   solution: inkSolution,
   isSolved,
-  hasProgress: (puzzle, board) => board.cells.some((value, i) => puzzle.clues[i] < 0 && puzzle.fixed[i] === FREE && value !== BLANK),
+  hasProgress: (puzzle, board) => board.cells.some((value, i) => puzzle.clues[i] < 0 && puzzle.fixed[i] === FREE && value !== BLANK && value !== AUTO_MARK),
   conflicts: findConflicts,
   wrongCells: findWrongCells,
   hint: inkHint,
   reveal: inkReveal,
   sizeLabel: (puzzle) => `${puzzle.n}×${puzzle.n}`,
-  cellCount: (puzzle) => puzzle.n * puzzle.n
+  cellCount: (puzzle) => puzzle.n * puzzle.n,
+  autoMarks: {
+    setting: SETTING_AUTO_X,
+    name: "Auto-X finished numbers",
+    description: "When the ink around a number is complete, cross out the other cells around it. A 0 crosses out its neighbours from the start. Take the ink away and the crosses go too.",
+    apply: withAutoMarks
+  }
 };
 function nextValue(puzzle, current) {
-  if (current === BLANK) return INK_A;
+  if (current === BLANK || current === AUTO_MARK) return INK_A;
   if (current === INK_A) return puzzle.inks === 2 ? INK_B : DOT;
   if (current === INK_B) return DOT;
   return BLANK;
@@ -1365,6 +1464,15 @@ class RibbonController {
   has(kind) {
     return !!this.save(kind);
   }
+  /** Totals over every ribbon of this kind of ink. */
+  stats(kind) {
+    return this.extra.ribbonStats[kind];
+  }
+  /** The drawing of the ribbon board solved most recently with this kind of ink. */
+  lastDrawing(kind) {
+    const inks = kind === "two" ? 2 : 1;
+    return this.extra.gallery.find((drawing) => drawing.kind === "ribbon" && drawing.inks === inks) ?? null;
+  }
   /** Boards solved in the ribbon of this kind (the one being played). */
   solvedCount(kind) {
     return this.save(kind)?.current ?? 0;
@@ -1376,7 +1484,7 @@ class RibbonController {
     this.session = null;
     this.sessionKey = "";
     this.puzzleCache.clear();
-    this.extra.ribbons[kind] = { seed: randomSeed(), difficulty, current: 0, boards: {}, startedAt: Date.now() };
+    this.extra.ribbons[kind] = { v: PUZZLE_FORMAT, seed: randomSeed(), difficulty, current: 0, boards: {}, startedAt: Date.now() };
     this.store.save();
     this.store.notifyListeners();
   }
@@ -1429,6 +1537,7 @@ class RibbonController {
         session.usedHelp = saved.usedHelp;
         session.clock.reset(saved.elapsedMs);
       }
+      session.refreshAutoMarks(this.store.autoMarksOn());
       this.session = session;
       this.sessionKey = key;
     } catch {
@@ -1499,10 +1608,16 @@ class RibbonController {
       notice: (text) => this.store.showNotice(text)
     };
   }
+  /** Redraw Auto-X on the board in play (after the setting was switched). */
+  refreshAutoMarks(kind) {
+    const session = this.active(kind);
+    if (session?.refreshAutoMarks(this.store.autoMarksOn())) this.changed(kind);
+  }
   changed(kind) {
     const session = this.active(kind);
     const ribbon = this.save(kind);
     if (!session || !ribbon) return;
+    session.refreshAutoMarks(this.store.autoMarksOn());
     if (this.store.settings.warnWrong && session.wrongCells().length > 0) session.usedHelp = true;
     if (session.checkSolved()) this.solved(kind, session, ribbon);
     else this.record(ribbon, session);
@@ -1621,7 +1736,29 @@ function paletteSwatch(palette) {
 }
 const SETTING_PALETTE = "palette";
 const SETTING_FLOW = "flow";
-function createInkBoardView(host) {
+const CROSS_SVG = '<svg viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
+function clueMarkup(puzzle, cell) {
+  const first = puzzle.clues[cell];
+  if (first < 0) return "";
+  const runs = (code, kind) => clueRuns(code).map((length) => `<span class="run ${kind}">${length}</span>`).join("");
+  if (puzzle.inks === 1) return first === 0 ? '<span class="run">0</span>' : runs(first, "");
+  const second = puzzle.cluesB[cell];
+  if (first === 0 && second === 0) return '<span class="run">0</span>';
+  return runs(first, "run-a") + runs(second, "run-b");
+}
+function clueDigits(puzzle, cell) {
+  const first = puzzle.clues[cell];
+  if (first < 0) return 0;
+  const second = puzzle.inks === 2 ? puzzle.cluesB[cell] : 0;
+  return Math.max(1, clueRuns(first).length + clueRuns(second).length);
+}
+function clueSpeech(puzzle, cell) {
+  const first = puzzle.clues[cell];
+  const text = (code) => code <= 0 ? "0" : clueRuns(code).join(" ");
+  if (puzzle.inks === 1) return `number ${text(first)}`;
+  return `first ink ${text(first)}, second ink ${text(puzzle.cluesB[cell])}`;
+}
+function createInkBoardView(host, options = {}) {
   const boardElement = createElement("div", { class: "board ink-board", role: "grid", "aria-label": "Inkflow board" });
   const frame = createElement("div", { class: "board-frame ink-frame" }, boardElement);
   let cellElements = [];
@@ -1630,7 +1767,7 @@ function createInkBoardView(host) {
   let current = null;
   let side = 0;
   let focusCell = 0;
-  const buildKey = (puzzle) => `${puzzle.seed}|${puzzle.variant}|${puzzle.n}|${puzzle.fixed.join("")}|${puzzle.clues.join(",")}`;
+  const buildKey = (puzzle) => `${puzzle.seed}|${puzzle.variant}|${puzzle.n}|${puzzle.fixed.join("")}|${puzzle.clues.join(",")}|${puzzle.cluesB.join(",")}`;
   function build(puzzle) {
     size = puzzle.n;
     boardElement.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
@@ -1639,11 +1776,16 @@ function createInkBoardView(host) {
     cellElements = [];
     for (let cell = 0; cell < size * size; cell++) {
       const blob = createElement("span", { class: "blob" });
-      const clueLabel = createElement("span", { class: "clue-num" });
+      const clueLabel2 = createElement("span", { class: "clue-num" });
       const dot = createElement("span", { class: "dot" });
-      const element = createElement("div", { class: "cell ink-cell", role: "gridcell", "data-i": cell, tabindex: cell === 0 ? "0" : "-1" }, blob, clueLabel, dot);
+      const cross = createElement("span", { class: "auto-x" });
+      cross.innerHTML = CROSS_SVG;
+      const element = createElement("div", { class: "cell ink-cell", role: "gridcell", "data-i": cell, tabindex: cell === 0 ? "0" : "-1" }, blob, clueLabel2, dot, cross);
       boardElement.append(element);
-      cellElements.push({ element, blob, clueLabel, dot });
+      cellElements.push({ element, blob, clueLabel: clueLabel2, dot, cross });
+      const digits = clueDigits(puzzle, cell);
+      clueLabel2.innerHTML = clueMarkup(puzzle, cell);
+      clueLabel2.className = `clue-num digits-${digits}`;
     }
     builtFor = buildKey(puzzle);
   }
@@ -1661,7 +1803,13 @@ function createInkBoardView(host) {
     const badCells = /* @__PURE__ */ new Set([...render.conflicts, ...render.wrong]);
     const flashing = new Set(render.revealedCells);
     boardElement.classList.toggle("solved", render.solved);
-    const valueAt = (atRow, atCol) => atRow < 0 || atCol < 0 || atRow >= size || atCol >= size ? 0 : board.cells[atRow * size + atCol];
+    boardElement.classList.toggle("clues-hidden", options.hideClues?.() ?? false);
+    const below = options.rowBelow?.() ?? null;
+    const valueAt = (atRow, atCol) => {
+      if (atCol < 0 || atCol >= size || atRow < 0) return 0;
+      if (atRow >= size) return atRow === size && below ? below[atCol] ?? 0 : 0;
+      return board.cells[atRow * size + atCol];
+    };
     for (let cell = 0; cell < size * size; cell++) {
       const parts = cellElements[cell];
       const value = board.cells[cell];
@@ -1675,6 +1823,7 @@ function createInkBoardView(host) {
       if (puzzle.fixed[cell] === FIXED_EMPTY) classes.push("wall");
       if (isInk(value)) classes.push(value === INK_B ? "ink-b" : "ink-a");
       if (value === DOT && !locked) classes.push("marked");
+      if (value === AUTO_MARK && !locked) classes.push("auto-marked");
       if (badCells.has(cell)) classes.push("conflict");
       if (hintOn && !focus.has(cell)) classes.push("dim");
       if (targets.has(cell)) classes.push("target");
@@ -1695,8 +1844,7 @@ function createInkBoardView(host) {
         const cornerRadius = (firstJoined, secondJoined) => firstJoined || secondJoined ? "0" : "38%";
         parts.blob.style.borderRadius = `${cornerRadius(up, left)} ${cornerRadius(up, right)} ${cornerRadius(down, right)} ${cornerRadius(down, left)}`;
       }
-      parts.clueLabel.textContent = clue >= 0 ? String(clue) : "";
-      const label = clue >= 0 ? `${clue}` : value === INK_A ? "ink" : value === INK_B ? "second ink" : value === DOT ? "marked empty" : "empty";
+      const label = clue >= 0 ? clueSpeech(puzzle, cell) : value === INK_A ? "ink" : value === INK_B ? "second ink" : isMark(value) ? "marked empty" : "empty";
       const text = `${cellName2(cell)}, ${label}${locked && clue < 0 && puzzle.fixed[cell] !== FREE ? ", fixed" : ""}`;
       if (parts.element.getAttribute("aria-label") !== text) parts.element.setAttribute("aria-label", text);
       parts.element.setAttribute("tabindex", cell === focusCell ? "0" : "-1");
@@ -1729,7 +1877,7 @@ function createInkBoardView(host) {
     }
     if (stroke.erase) {
       if (currentValue !== BLANK && setCellValue(cell, BLANK)) hapticTap();
-    } else if (currentValue === BLANK && setCellValue(cell, stroke.value)) hapticTap();
+    } else if ((currentValue === BLANK || currentValue === AUTO_MARK) && setCellValue(cell, stroke.value)) hapticTap();
   }
   function endStroke() {
     if (!stroke) return;
@@ -1824,10 +1972,39 @@ function setCell(board, cell, value) {
   cells[cell] = value;
   return { cells };
 }
-const SLOT_HEADER_HEIGHT = 30;
-const SLOT_LINK_HEIGHT = 24;
+function drawingSvg(drawing, className = "drawing") {
+  const { n: size, cells } = drawing;
+  const paths = { 1: [], 2: [] };
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      const value = cells[row * size + col];
+      if (value !== 1 && value !== 2) continue;
+      const x = col + 0.5;
+      const y = row + 0.5;
+      const inkPaths = paths[value];
+      inkPaths.push(`M${x} ${y}h0`);
+      if (col + 1 < size && cells[row * size + col + 1] === value) inkPaths.push(`M${x} ${y}h1`);
+      if (row + 1 < size && cells[(row + 1) * size + col] === value) inkPaths.push(`M${x} ${y}v1`);
+    }
+  }
+  const pathFor = (value, colour) => paths[value].length > 0 ? `<path d="${paths[value].join("")}" fill="none" stroke="${colour}" stroke-width="0.74" stroke-linecap="round" stroke-linejoin="round"/>` : "";
+  return `<svg class="${className}" viewBox="0 0 ${size} ${size}" aria-hidden="true" focusable="false">${pathFor(1, "var(--ink-a)")}${pathFor(2, "var(--ink-b)")}</svg>`;
+}
 const MAX_BOARD_SIDE = 440;
 const MIN_BOARD_SIDE = 200;
+const PREVIEW_SHOWN = 0.45;
+const RIBBON_ART = `<svg class="ribbon-art" viewBox="0 0 220 150" aria-hidden="true" focusable="false">
+<g fill="none" stroke="currentColor" stroke-opacity=".16" stroke-width="1.2">
+<rect x="20" y="8" width="60" height="60" rx="8"/><rect x="80" y="45" width="60" height="60" rx="8"/><rect x="140" y="82" width="60" height="60" rx="8"/>
+<path d="M30 8v60M40 8v60M50 8v60M60 8v60M70 8v60M20 18h60M20 28h60M20 38h60M20 48h60M20 58h60"/>
+<path d="M90 45v60M100 45v60M110 45v60M120 45v60M130 45v60M80 55h60M80 65h60M80 75h60M80 85h60M80 95h60"/>
+<path d="M150 82v60M160 82v60M170 82v60M180 82v60M190 82v60M140 92h60M140 102h60M140 112h60M140 122h60M140 132h60"/>
+</g>
+<path d="M35 23h20v20h-10v20h40v20h20v10h30v30h20v15" fill="none" stroke="var(--ink-a)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M65 23v10M125 60h-10v10M185 97v10h-10" fill="none" stroke="var(--ink-b)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+const SAMPLE_ONE = { n: 5, cells: [0, 1, 1, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1] };
+const SAMPLE_TWO = { n: 5, cells: [1, 1, 0, 2, 2, 0, 1, 0, 0, 2, 1, 1, 0, 2, 2, 1, 0, 0, 0, 2, 1, 1, 0, 2, 2] };
 function createRibbonScreen(context, controller) {
   const { store } = context;
   let playing = false;
@@ -1840,19 +2017,45 @@ function createRibbonScreen(context, controller) {
   let hintSignature = "";
   let hintHideTimer;
   const kind = () => store.variant === "two" ? "two" : "one";
-  const slotHeight = () => SLOT_HEADER_HEIGHT + side + SLOT_LINK_HEIGHT;
+  const stride = () => side - side / RIBBON_SIZE;
   let chosenDifficulty = store.difficulty;
-  const inkPicker = createSegmentedControl("Ink", [{ value: "one", label: "One ink" }, { value: "two", label: "Two inks" }], store.variant, (to) => store.setVariant(to));
+  const inkCard = (value, title, text, sample) => createElement(
+    "button",
+    { type: "button", class: "ink-card", "data-kind": value, "aria-pressed": "false", onClick: () => store.setVariant(value) },
+    createElement("span", { class: "ink-card-art", html: drawingSvg(sample, "drawing") }),
+    createElement("span", { class: "ink-card-title" }, title),
+    createElement("span", { class: "ink-card-text" }, text)
+  );
+  const inkCards = [inkCard("one", "One ink", "One shape that winds on forever.", SAMPLE_ONE), inkCard("two", "Two inks", "Two shapes that wind around each other.", SAMPLE_TWO)];
   const difficultyPicker = createSegmentedControl("Difficulty", DIFFICULTY_OPTIONS, chosenDifficulty, (to) => {
     chosenDifficulty = to;
   });
-  const setupInfo = createElement("p", { class: "setup-info" });
-  const continueButton = createElement("button", { type: "button", class: "btn-primary", "aria-label": "Continue ribbon" }, "Continue");
+  const statValue = () => createElement("span", { class: "ribbon-stat-value" }, "0");
+  const statBoards = statValue();
+  const statLongest = statValue();
+  const statClean = statValue();
+  const stats = createElement(
+    "div",
+    { class: "ribbon-stats" },
+    createElement("div", { class: "ribbon-stat" }, statBoards, createElement("span", { class: "ribbon-stat-label" }, "boards solved")),
+    createElement("div", { class: "ribbon-stat" }, statLongest, createElement("span", { class: "ribbon-stat-label" }, "longest ribbon")),
+    createElement("div", { class: "ribbon-stat" }, statClean, createElement("span", { class: "ribbon-stat-label" }, "without hints"))
+  );
+  const continueArt = createElement("span", { class: "continue-art" });
+  const continueTitle = createElement("span", { class: "continue-title" }, "Continue");
+  const continueText = createElement("span", { class: "continue-text" });
+  const continueCard = createElement(
+    "button",
+    { type: "button", class: "continue-card", "aria-label": "Continue ribbon" },
+    continueArt,
+    createElement("span", { class: "continue-words" }, continueTitle, continueText),
+    createElement("span", { class: "continue-go", html: ICONS.play })
+  );
   const startButton = createElement("button", { type: "button", class: "btn-quiet", "aria-label": "Start a new ribbon" }, "New ribbon");
-  continueButton.addEventListener("click", () => {
+  continueCard.addEventListener("click", () => {
     playing = true;
     context.store.notifyListeners();
-    requestAnimationFrame(scrollToActive);
+    requestAnimationFrame(() => scrollToActive());
   });
   startButton.addEventListener("click", async () => {
     if (controller.has(kind()) && controller.solvedCount(kind()) > 0) {
@@ -1868,17 +2071,55 @@ function createRibbonScreen(context, controller) {
     controller.start(kind(), chosenDifficulty);
     playing = true;
     store.notifyListeners();
-    requestAnimationFrame(scrollToActive);
+    requestAnimationFrame(() => scrollToActive());
   });
   const setup = createElement(
-    "main",
-    { class: "ribbon-setup" },
-    createElement("div", { class: "logo" }, createElement("div", { class: "logo-tile", html: ICONS.ribbon }), createElement("h1", null, "RIBBON"), createElement("p", null, "An endless chain of linked boards. The ink flows from one board into the next.")),
-    inkPicker.element,
-    difficultyPicker.element,
-    setupInfo,
-    createElement("div", { class: "stack" }, continueButton, startButton)
+    "div",
+    { class: "ribbon-setup-scroll" },
+    createElement(
+      "main",
+      { class: "ribbon-setup" },
+      createElement(
+        "div",
+        { class: "ribbon-hero" },
+        createElement("div", { html: RIBBON_ART }),
+        createElement("h1", null, "Ribbon"),
+        createElement("p", null, "An endless strip of boards. The ink you leave along the bottom of one board flows on into the next.")
+      ),
+      continueCard,
+      createElement("div", { class: "ribbon-section" }, createElement("h2", null, "Ink"), createElement("div", { class: "ink-cards" }, ...inkCards)),
+      createElement("div", { class: "ribbon-section" }, createElement("h2", null, "Difficulty"), difficultyPicker.element),
+      stats,
+      createElement("div", { class: "stack" }, startButton)
+    )
   );
+  function renderSetup() {
+    const inkKind = kind();
+    const ribbon = controller.save(inkKind);
+    for (const card of inkCards) {
+      const chosen = card.dataset.kind === inkKind;
+      card.classList.toggle("chosen", chosen);
+      card.setAttribute("aria-pressed", String(chosen));
+    }
+    difficultyPicker.setValue(chosenDifficulty);
+    const totals = controller.stats(inkKind);
+    statBoards.textContent = String(totals.boards);
+    statLongest.textContent = String(totals.longest);
+    statClean.textContent = String(totals.noHints);
+    continueCard.hidden = !ribbon;
+    startButton.textContent = ribbon ? "New ribbon" : "Start ribbon";
+    startButton.className = ribbon ? "btn-quiet" : "btn-primary";
+    if (ribbon) {
+      const done = ribbon.current;
+      continueText.textContent = `Board ${done + 1} · ${capitalize(ribbon.difficulty)} · ${done} ${done === 1 ? "board" : "boards"} solved`;
+      const drawing = done > 0 ? controller.lastDrawing(inkKind) : null;
+      const art = drawing ? drawingSvg(drawing, "drawing") : ICONS.ribbon;
+      if (continueArt.dataset.art !== art) {
+        continueArt.dataset.art = art;
+        continueArt.innerHTML = art;
+      }
+    }
+  }
   const titleElement = createElement("div", { class: "level" }, "Ribbon");
   const subtitleElement = createElement("div", { class: "sub" }, "");
   const column = createElement("div", { class: "ribbon-column" });
@@ -1922,11 +2163,17 @@ function createRibbonScreen(context, controller) {
       { class: "topbar" },
       createElement("button", { type: "button", class: "icon-btn", "aria-label": "Back to home", html: ICONS.back, onClick: () => context.navigate("home") }),
       createElement("div", { class: "title" }, titleElement, subtitleElement),
-      createElement("button", { type: "button", class: "icon-btn", "aria-label": "Ribbon options", html: ICONS.menu, onClick: () => {
-        controller.pause();
-        playing = false;
-        store.notifyListeners();
-      } })
+      createElement("button", {
+        type: "button",
+        class: "icon-btn",
+        "aria-label": "Ribbon options",
+        html: ICONS.menu,
+        onClick: () => {
+          controller.pause();
+          playing = false;
+          store.notifyListeners();
+        }
+      })
     ),
     setup,
     play,
@@ -1937,14 +2184,27 @@ function createRibbonScreen(context, controller) {
     for (const slot of slots.values()) slot.element.remove();
     slots.clear();
   }
+  const currentIndex = () => controller.save(kind())?.current ?? 0;
+  function cellsOf(index, puzzle) {
+    const inkKind = kind();
+    const current = currentIndex();
+    if (index === current) return controller.active(inkKind)?.board.cells ?? null;
+    if (index < current) return controller.boardCells(inkKind, index);
+    return newInkBoard(puzzle).cells;
+  }
+  function rowBelow(index) {
+    const below = slots.get(index + 1);
+    if (!below?.puzzle) return null;
+    const cells = cellsOf(index + 1, below.puzzle);
+    return cells ? cells.slice(RIBBON_SIZE, RIBBON_SIZE * 2) : null;
+  }
   function slotHost(slot) {
     const currentKind = () => kind();
-    const isLive = () => controller.save(currentKind())?.current === slot.index && !!controller.active(currentKind());
+    const isLive = () => currentIndex() === slot.index && !!controller.active(currentKind());
     const liveHost = () => controller.host(currentKind());
-    const frozenBoard = () => ({ cells: controller.boardCells(currentKind(), slot.index) ?? [] });
     return {
       puzzle: () => slot.puzzle,
-      board: () => isLive() ? liveHost().board() : frozenBoard(),
+      board: () => isLive() ? liveHost().board() : { cells: (slot.puzzle && cellsOf(slot.index, slot.puzzle)) ?? [] },
       commit: (board) => isLive() && liveHost().commit(board),
       beginStroke: () => isLive() && liveHost().beginStroke(),
       setBoard: (board) => isLive() && liveHost().setBoard(board),
@@ -1954,81 +2214,55 @@ function createRibbonScreen(context, controller) {
     };
   }
   function makeSlot(index) {
-    const clock = createElement("span", { class: "slot-time" });
-    const holder = createElement("div", { class: "slot-board" });
-    const element = createElement(
-      "div",
-      { class: "ribbon-slot", "data-index": index },
-      createElement("div", { class: "slot-head" }, createElement("span", { class: "slot-name" }, `Board ${index + 1}`), clock),
-      holder
-    );
-    const slot = { index, element, clock, holder, view: null, puzzle: null, loading: false, signature: "" };
-    slot.view = createInkBoardView(slotHost(slot));
-    holder.append(slot.view.element);
+    const element = createElement("div", { class: "ribbon-slot", "data-index": index });
+    const slot = { index, element, view: null, puzzle: null, loading: false, signature: "" };
+    slot.view = createInkBoardView(slotHost(slot), {
+      rowBelow: () => rowBelow(slot.index),
+      hideClues: () => slot.index > currentIndex()
+    });
+    element.append(slot.view.element);
     column.append(element);
     return slot;
   }
-  function linkElement(index, puzzle) {
-    const ribbon = controller.save(kind());
-    const row = ribbon ? portRow(ribbon.seed, index, puzzle.inks, RIBBON_SIZE) : [];
-    const link = createElement("div", { class: "slot-link", "aria-hidden": "true" });
-    row.forEach((value, col) => {
-      if (value === 0) return;
-      const bar = createElement("span", { class: value === 2 ? "bar ink-b" : "bar ink-a" });
-      bar.style.left = `${col / RIBBON_SIZE * 100}%`;
-      bar.style.width = `${100 / RIBBON_SIZE}%`;
-      link.append(bar);
-    });
-    return link;
-  }
   function layoutSlot(slot) {
-    slot.element.style.top = `${slot.index * slotHeight()}px`;
-    slot.element.style.height = `${slotHeight()}px`;
-    slot.holder.style.height = `${side}px`;
+    slot.element.style.top = `${slot.index * stride()}px`;
+    slot.element.style.height = `${side}px`;
+    slot.element.style.zIndex = String(1e5 - slot.index);
     slot.view.resize(side, side);
   }
   function renderSlot(slot) {
     const inkKind = kind();
     const ribbon = controller.save(inkKind);
     if (!ribbon || !slot.puzzle) return;
-    const live = ribbon.current === slot.index;
+    const current = ribbon.current;
+    const live = current === slot.index;
+    const preview = slot.index > current;
     const session = live ? controller.active(inkKind) : null;
+    slot.element.classList.toggle("live", live);
+    slot.element.classList.toggle("preview", preview);
+    slot.element.classList.toggle("first", slot.index === 0);
     if (live && !session) {
       slot.view.element.hidden = true;
       return;
     }
     slot.view.element.hidden = false;
-    const cells = live ? session.board.cells : controller.boardCells(inkKind, slot.index);
+    const cells = cellsOf(slot.index, slot.puzzle);
     if (!cells) return;
     if (!live) {
-      const look = `${side}|${store.setting("palette", "")}|${store.setting("flow", true)}|${document.documentElement.dataset.theme ?? ""}|${store.settings.warnWrong}`;
+      const look = `${side}|${current}|${store.setting("palette", "")}|${store.setting("flow", true)}|${document.documentElement.dataset.theme ?? ""}|${rowBelow(slot.index)?.join("") ?? ""}`;
       if (look === slot.signature) return;
       slot.signature = look;
     }
-    const wrong = live && store.settings.warnWrong ? session.wrongCells() : [];
+    const played = session;
     slot.view.render({
       puzzle: slot.puzzle,
       board: { cells },
-      hint: live ? session.hint : null,
-      conflicts: live ? session.conflicts() : [],
-      wrong,
-      solved: !live || session.solved,
-      revealedCells: live ? session.revealedCells : []
+      hint: live ? played.hint : null,
+      conflicts: live ? played.conflicts() : [],
+      wrong: live && store.settings.warnWrong ? played.wrongCells() : [],
+      solved: !live || played.solved,
+      revealedCells: live ? played.revealedCells : []
     });
-  }
-  function slotClock(slot) {
-    const inkKind = kind();
-    const ribbon = controller.save(inkKind);
-    if (!ribbon) return;
-    if (slot.index === ribbon.current) {
-      const session = controller.active(inkKind);
-      slot.clock.textContent = session ? formatDuration(session.clock.elapsedMs()) : "";
-      slot.clock.className = "slot-time";
-    } else {
-      const saved = ribbon.boards[String(slot.index)];
-      slot.clock.textContent = saved ? `✓ ${formatDuration(saved.elapsedMs)}${saved.usedHelp ? "" : " · no hints"}` : "";
-      slot.clock.className = "slot-time done";
-    }
   }
   function syncSlots() {
     const inkKind = kind();
@@ -2036,9 +2270,9 @@ function createRibbonScreen(context, controller) {
     if (!ribbon || !playing) return;
     const height = scroll.clientHeight || 600;
     const top = scroll.scrollTop;
-    const perSlot = slotHeight();
+    const perSlot = stride();
     const first = Math.max(0, Math.floor((top - height) / perSlot));
-    const last = Math.min(ribbon.current, Math.ceil((top + height * 2) / perSlot));
+    const last = Math.min(ribbon.current + 1, Math.ceil((top + height * 2) / perSlot));
     for (const [index, slot] of slots) {
       if (index < first || index > last) {
         slot.element.remove();
@@ -2060,10 +2294,9 @@ function createRibbonScreen(context, controller) {
             owner.loading = false;
             owner.puzzle = puzzle;
             if (slots.get(owner.index) !== owner) return;
-            owner.element.append(linkElement(owner.index, puzzle));
             renderSlot(owner);
-            slotClock(owner);
-            updateLinks();
+            const above = slots.get(owner.index - 1);
+            if (above) renderSlot(above);
           },
           () => {
             owner.loading = false;
@@ -2071,23 +2304,17 @@ function createRibbonScreen(context, controller) {
         );
       } else if (slot.puzzle) {
         renderSlot(slot);
-        slotClock(slot);
       }
     }
   }
-  function updateLinks() {
+  function scrollToActive(behavior = "auto") {
     const ribbon = controller.save(kind());
     if (!ribbon) return;
-    for (const slot of slots.values()) {
-      const link = slot.element.querySelector(".slot-link");
-      if (link) link.hidden = slot.index >= ribbon.current;
-    }
-  }
-  function scrollToActive() {
-    const ribbon = controller.save(kind());
-    if (!ribbon) return;
-    const target = Math.max(0, (ribbon.current + 1) * slotHeight() - scroll.clientHeight);
-    scroll.scrollTop = target;
+    const liveTop = ribbon.current * stride();
+    const wanted = liveTop + side + side * PREVIEW_SHOWN - scroll.clientHeight;
+    const target = Math.max(0, Math.min(liveTop - 12, wanted));
+    if (behavior === "smooth") scroll.scrollTo({ top: target, behavior });
+    else scroll.scrollTop = target;
     syncSlots();
   }
   const onScroll = () => {
@@ -2113,12 +2340,12 @@ function createRibbonScreen(context, controller) {
       if (stickToBottom) scrollToActive();
     }
   }
-  const nearBottom = () => scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < slotHeight();
+  const nearBottom = () => scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < side;
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => measure()).observe(scroll);
   window.addEventListener("resize", measure);
   function sizeColumn() {
-    const ribbon = controller.save(kind());
-    column.style.height = `${((ribbon?.current ?? 0) + 1) * slotHeight()}px`;
+    const lastIndex = currentIndex() + 1;
+    column.style.height = `${lastIndex * stride() + side + 24}px`;
     column.style.setProperty("--side", `${side}px`);
   }
   function renderHint() {
@@ -2176,25 +2403,19 @@ function createRibbonScreen(context, controller) {
       }, 340);
     }
   }
-  let ticks = 0;
-  const clockTimer = setInterval(() => {
+  const checkpointTimer = setInterval(() => {
     if (!root.isConnected) {
-      clearInterval(clockTimer);
+      clearInterval(checkpointTimer);
       return;
     }
-    if (!playing || context.current() !== "ribbon") return;
-    const session = controller.active(kind());
-    if (!session || !session.clock.running) return;
-    for (const slot of slots.values()) if (slot.index === controller.save(kind())?.current) slotClock(slot);
-    renderSub();
-    if (++ticks % 10 === 0) controller.checkpoint(kind());
-  }, 1e3);
+    if (playing && context.current() === "ribbon" && controller.active(kind())?.clock.running) controller.checkpoint(kind());
+  }, 1e4);
   function renderSub() {
     const inkKind = kind();
     const ribbon = controller.save(inkKind);
     if (!ribbon) return;
     const inks = inkKind === "two" ? "Two inks" : "One ink";
-    subtitleElement.textContent = `${inks} · ${capitalize(ribbon.difficulty)} · ${ribbon.current} solved · ${formatDuration(controller.totalMs(inkKind))}`;
+    subtitleElement.textContent = `${inks} · ${capitalize(ribbon.difficulty)} · ${ribbon.current} solved`;
   }
   let lastKey = "";
   return {
@@ -2203,6 +2424,7 @@ function createRibbonScreen(context, controller) {
       const inkKind = kind();
       playing = controller.has(inkKind);
       chosenDifficulty = controller.save(inkKind)?.difficulty ?? store.difficulty;
+      controller.refreshAutoMarks(inkKind);
       store.notifyListeners();
       requestAnimationFrame(() => {
         measure();
@@ -2220,16 +2442,9 @@ function createRibbonScreen(context, controller) {
       play.hidden = !playing;
       root.classList.toggle("is-setup", !playing);
       titleElement.textContent = "Ribbon";
-      inkPicker.setValue(store.variant);
-      difficultyPicker.setValue(chosenDifficulty);
       if (!playing) {
         subtitleElement.textContent = "";
-        const done = controller.solvedCount(inkKind);
-        continueButton.hidden = !ribbon;
-        startButton.textContent = ribbon ? "New ribbon" : "Start ribbon";
-        startButton.className = ribbon ? "btn-quiet" : "btn-primary";
-        setupInfo.textContent = ribbon ? `A ${capitalize(ribbon.difficulty).toLowerCase()} ribbon is in progress: ${done} ${done === 1 ? "board" : "boards"} solved.` : `Boards are 6×6. Each board hands its ink on to the next, and you can scroll back through every board you have solved.`;
-        continueButton.textContent = `Continue (${done} solved)`;
+        renderSetup();
         return;
       }
       if (!controller.active(inkKind) && !controller.loading && !controller.failed) void controller.open(inkKind);
@@ -2243,7 +2458,6 @@ function createRibbonScreen(context, controller) {
       sizeColumn();
       measure();
       syncSlots();
-      updateLinks();
       renderSub();
       const session = controller.active(inkKind);
       undoButton.disabled = !session?.canUndo;
@@ -2258,32 +2472,12 @@ function createRibbonScreen(context, controller) {
         const boardNumber = controller.justSolved + 1;
         controller.justSolved = null;
         store.showNotice(`Board ${boardNumber} solved`, "good");
-        requestAnimationFrame(() => {
-          scroll.scrollTo({ top: Math.max(0, ((controller.save(inkKind)?.current ?? 0) + 1) * slotHeight() - scroll.clientHeight), behavior: "smooth" });
-        });
+        requestAnimationFrame(() => scrollToActive("smooth"));
       }
       renderHint();
       renderToast();
     }
   };
-}
-function drawingSvg(drawing, className = "drawing") {
-  const { n: size, cells } = drawing;
-  const paths = { 1: [], 2: [] };
-  for (let row = 0; row < size; row++) {
-    for (let col = 0; col < size; col++) {
-      const value = cells[row * size + col];
-      if (value !== 1 && value !== 2) continue;
-      const x = col + 0.5;
-      const y = row + 0.5;
-      const inkPaths = paths[value];
-      inkPaths.push(`M${x} ${y}h0`);
-      if (col + 1 < size && cells[row * size + col + 1] === value) inkPaths.push(`M${x} ${y}h1`);
-      if (row + 1 < size && cells[(row + 1) * size + col] === value) inkPaths.push(`M${x} ${y}v1`);
-    }
-  }
-  const pathFor = (value, colour) => paths[value].length > 0 ? `<path d="${paths[value].join("")}" fill="none" stroke="${colour}" stroke-width="0.74" stroke-linecap="round" stroke-linejoin="round"/>` : "";
-  return `<svg class="${className}" viewBox="0 0 ${size} ${size}" aria-hidden="true" focusable="false">${pathFor(1, "var(--ink-a)")}${pathFor(2, "var(--ink-b)")}</svg>`;
 }
 const KIND_LABEL = { level: "Puzzle", daily: "Daily", ribbon: "Ribbon" };
 const galleryOf = (context) => context.store.data.extra.gallery ?? [];
@@ -2353,6 +2547,113 @@ function createGalleryScreen(context) {
     }
   };
 }
+function sketch(rows) {
+  const n = rows.length;
+  const text = [...rows.join("")];
+  const solution = text.map((char) => char === "a" ? INK_A : char === "b" ? INK_B : 0);
+  const inks = solution.includes(INK_B) ? 2 : 1;
+  const geometry = boardGeometry(n);
+  const code = (centre, ink) => runCodeAround(geometry, centre, (cell) => inks === 1 ? solution[cell] !== 0 : solution[cell] === ink);
+  return {
+    v: PUZZLE_FORMAT,
+    seed: 0,
+    difficulty: "easy",
+    variant: inks === 2 ? "two" : "one",
+    n,
+    inks,
+    clues: text.map((char, i) => char === "o" ? code(i, INK_A) : -1),
+    cluesB: text.map((char, i) => char !== "o" ? -1 : inks === 1 ? 0 : code(i, INK_B)),
+    fixed: text.map(() => FREE),
+    solution,
+    score: 0
+  };
+}
+function start(puzzle, rows) {
+  const board = inkflowDefinition.newBoard(puzzle);
+  const text = [...rows.join("")];
+  return { cells: board.cells.map((value, i) => ({ a: INK_A, b: INK_B, x: DOT })[text[i]] ?? value) };
+}
+function ringOf(size, centre) {
+  const row = Math.floor(centre / size);
+  const col = centre % size;
+  const out = [];
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      const r = row + dr;
+      const c = col + dc;
+      if ((dr !== 0 || dc !== 0) && r >= 0 && r < size && c >= 0 && c < size) out.push(r * size + c);
+    }
+  }
+  return out;
+}
+const oneShape = (puzzle, board) => countComponents(puzzle.n, (i) => isInk(board.cells[i])) === 1;
+const noBlocks = (puzzle, board) => findConflicts(puzzle, board).length === 0;
+function inkflowTutorial() {
+  const shape = sketch(["aa..", "....", "....", "..aa"]);
+  const three = sketch(["aaa", ".o.", "..."]);
+  const threeOne = sketch(["aaaa", ".o.a", ".a.a", ".aaa"]);
+  const block = sketch(["aa.", "a.a", "..a"]);
+  const twoInks = sketch(["aa..", ".o..", "..bb", "...."]);
+  const autoX = sketch(["a..", ".o.", "..."]);
+  return [
+    {
+      title: "One shape of ink",
+      text: "Ink some of the cells so that all the ink makes one single shape. Cells join along their sides, so there are no loose pieces. Tap a cell to ink it, or drag to paint several.",
+      task: "Join the two pieces of ink into one shape.",
+      doneText: "That is one shape. Every puzzle ends as one shape like this.",
+      stage: {
+        puzzle: shape,
+        board: start(shape, ["aa..", "....", "....", "..aa"]),
+        goal: (board, puzzle) => [0, 1, 14, 15].every((cell) => isInk(board.cells[cell])) && oneShape(puzzle, board) && noBlocks(puzzle, board)
+      }
+    },
+    {
+      title: "Numbers count the ink",
+      text: "A number counts the ink in the eight cells around it, corners included, read in a circle. A 3 means three inked cells in one unbroken run.",
+      task: "Ink three cells in a row around the 3.",
+      doneText: "Right: three cells in one run.",
+      stage: { puzzle: three, highlight: ringOf(3, 4), related: [4] }
+    },
+    {
+      title: "Several runs",
+      text: 'A number can have several digits, one for each separate run. "3 1" means a run of three and, apart from it, a single cell, with empty cells between them.',
+      task: "The run of three is there. Ink the single cell this 3 1 still needs.",
+      doneText: "A run of three and a run of one: 3 1.",
+      stage: { puzzle: threeOne, board: start(threeOne, ["aaaa", "...a", "...a", ".aaa"]), highlight: ringOf(4, 5), related: [5] }
+    },
+    {
+      title: "No thick patches",
+      text: "Ink may never fill a whole 2×2 square. Shapes are paths and branches, never blobs. A block that breaks a rule turns red.",
+      task: "Break up the 2×2 block: tap one of its cells until it is no longer inked.",
+      doneText: "No blocks left.",
+      stage: { puzzle: block, board: start(block, ["aa.", "aaa", "..a"]), goal: (board, puzzle) => noBlocks(puzzle, board) }
+    },
+    {
+      title: "Two inks",
+      text: "With two inks you draw two shapes, one in each colour. The two shapes may touch each other. A number’s digits are coloured: each colour counts only its own ink. A colour that is not shown counts 0. Tap a cell twice for the second ink.",
+      task: "Ink the cell the second colour’s 1 still needs.",
+      doneText: "Each colour is one shape, and the number counts both.",
+      stage: { puzzle: twoInks, board: start(twoInks, ["aa..", "....", "...b", "...."]), highlight: ringOf(4, 5), related: [5] }
+    },
+    {
+      title: "Auto-X",
+      text: "With Auto-X on (in Settings), a number that is finished crosses out the cells around it that must stay empty. A 0 crosses out all eight at once. Take the ink away and its crosses go too.",
+      task: "Ink one cell next to the 1 and watch the others get crossed out.",
+      doneText: "The 1 is finished, so the rest of its ring is crossed out.",
+      stage: {
+        puzzle: autoX,
+        highlight: ringOf(3, 4),
+        related: [4],
+        settings: { [SETTING_AUTO_X]: true },
+        goal: (board) => board.cells.filter((value) => value === AUTO_MARK).length >= 7
+      }
+    },
+    {
+      title: "Ribbon",
+      text: "Ribbon, on the home screen, is an endless strip of 6×6 boards. The ink along the bottom of one board carries on into the top of the next, which waits below with its numbers hidden until you finish the one above. Have fun!"
+    }
+  ];
+}
 const controllers = /* @__PURE__ */ new WeakMap();
 function ribbonOf(context) {
   let controller = controllers.get(context.store);
@@ -2378,20 +2679,21 @@ const inkflowUi = {
     { title: "The goal", body: "Fill some cells with ink so that all the ink forms one single shape. The cells touching along a side must be joined: there are no loose islands." },
     {
       title: "The numbers",
-      body: "A number sits in an empty cell. It counts how many separate groups of ink touch it among its eight neighbours (the cells around it, corners included). Ink cells that touch each other count as one group. A 0 means no ink around it at all."
+      body: 'A number sits in an empty cell and describes the ink in the eight cells around it (corners included), read in a circle. Each digit is the length of one unbroken run of inked cells, so "3" means three inked cells in a row around it, and "3 1" means a run of three and a separate single cell, with empty cells between them. A 0 means no ink around it at all.'
     },
     { title: "No blocks", body: "Ink may never fill a whole 2×2 square. A shape is a path or a branching ribbon, never a thick patch." },
     {
       title: "Two inks",
-      body: "With two inks you draw two shapes, one in each colour. Each ink must form one single shape, and the two inks never touch along a side. Some cells start already inked to get you going."
+      body: "With two inks you draw two shapes, one in each colour. Each ink must form one single shape; the two inks are free to touch each other. The numbers are coloured: the digits in each ink’s colour describe the runs of that ink only. If a number shows only one colour, there is none of the other ink around it; a plain 0 means neither ink."
     },
-    { title: "Marking", body: "Tap a cell to ink it, tap again to mark it as empty, and again to clear it. Drag across cells to paint. Cells that start inked or numbered are fixed." },
+    { title: "Marking", body: "Tap a cell to ink it, tap again to mark it as empty, and again to clear it. Drag across cells to paint. Numbered cells are fixed. With Auto-X on, the cells around a finished number are crossed out for you." },
     {
       title: "Ribbon",
-      body: "The ribbon is an endless chain of 6×6 boards. The ink along the bottom of one board continues along the top of the next. Solve a board to move on, and scroll back up to see every board you have solved."
+      body: "The ribbon is an endless chain of 6×6 boards joined into one long strip. The ink you leave along the bottom of a board carries on into the top of the next, which you can see waiting below. Solve a board to reveal the next one’s numbers."
     },
     { title: "Hints", body: "A hint names the clearest next step and explains the rule behind it. Using a hint or Reveal means the puzzle no longer counts as solved without help." }
   ],
+  tutorial: inkflowTutorial,
   assist: { name: "Mark empty cells", description: "After you ink a cell, mark as empty the cells that can no longer hold ink because of the numbers and the 2×2 rule." },
   hintDescription: "Show the Hint button. A hint names the next sure step and the rule behind it.",
   revealDescription: "Show the Reveal button, which fixes a wrong cell or fills in one correct cell.",
@@ -2466,7 +2768,7 @@ function recordDrawing(session, store) {
 }
 function WorkerWrapper(options) {
   return new Worker(
-    "" + new URL("generator.worker-CytZ1khc.js", import.meta.url).href,
+    "" + new URL("generator.worker-BW0OyYGI.js", import.meta.url).href,
     {
       name: options?.name
     }

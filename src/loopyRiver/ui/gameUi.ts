@@ -6,6 +6,7 @@ import { SIZES, type LoopyBoard, type LoopyPuzzle } from '../engine/types';
 import { loopyDefinition } from '../gameDefinition';
 import { createLoopyBoardView, SETTING_DOTS, SETTING_PALETTE } from './boardView';
 import { DEFAULT_PALETTE, PALETTES, paletteSwatch, setActivePalette } from './palette';
+import { loopyTutorial } from './tutorial';
 
 const LOGO = `<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect x="5" y="5" width="38" height="38" rx="9" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2"/>
 <path d="M14 15h12v9h8v9H20v-9h-6z" fill="none" stroke="var(--lp-river)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -38,6 +39,7 @@ export const loopyUi: GameUi<LoopyPuzzle, LoopyBoard> = {
     },
     { title: 'Hints', body: 'A hint names the clearest next step and explains the rule behind it, or warns you about a wrong mark first. Using a hint or Reveal means the puzzle no longer counts as solved without help.' },
   ],
+  tutorial: loopyTutorial,
   assist: { name: 'Cross finished cells', description: 'After you draw, put a cross on the other sides of every cell that already has its two lines.' },
   hintDescription: 'Show the Hint button. A hint names the next sure step and the rule behind it.',
   revealDescription: 'Show the Reveal button, which fixes a wrong mark or fills in one correct edge.',

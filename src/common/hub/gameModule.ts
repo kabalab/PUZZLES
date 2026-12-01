@@ -28,4 +28,6 @@ export interface GameInfo {
   storageKey: string;
   /** Code-split loader: the game is only downloaded when it is opened. */
   load: () => Promise<GameModule>;
+  /** How many dailies a day holds (four, or four per variant). Defaults to four. */
+  dailyCount?: number;
 }

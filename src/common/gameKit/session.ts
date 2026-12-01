@@ -160,6 +160,17 @@ export class Session<TPuzzle extends PuzzleBase, TBoard> {
     return true;
   }
 
+  /** Redraw the game's automatic marks in place (not a step of history). Returns whether anything changed. */
+  refreshAutoMarks(enabled: boolean): boolean {
+    const autoMarks = this.definition.autoMarks;
+    if (!autoMarks || this.solved) return false;
+    const next = autoMarks.apply(this.puzzle, this.board, enabled);
+    if (this.definition.boardsEqual(this.board, next)) return false;
+    this.board = next;
+    this.editCount++;
+    return true;
+  }
+
   /** Clear the board (help already used still counts). */
   restart(): void {
     if (this.solved) return;

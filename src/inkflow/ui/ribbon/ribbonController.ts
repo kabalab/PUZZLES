@@ -9,9 +9,9 @@ import type { BoardHost, Difficulty } from '../../../common/gameKit/gameDefiniti
 import { Session } from '../../../common/gameKit/session';
 import type { GameStore, PuzzleSource } from '../../../common/gameKit/gameStore';
 import { randomSeed } from '../../../common/utils/random';
-import { addDrawing, defaultExtra, type InkExtra, type RibbonSave } from '../../saveData';
+import { addDrawing, defaultExtra, type Drawing, type InkExtra, type RibbonSave, type RibbonStats } from '../../saveData';
 import { inkflowDefinition, parseInkBoard } from '../../gameDefinition';
-import type { InkBoard, InkPuzzle } from '../../engine/types';
+import { PUZZLE_FORMAT, type InkBoard, type InkPuzzle } from '../../engine/types';
 
 export type InkKind = 'one' | 'two';
 
@@ -48,6 +48,17 @@ export class RibbonController {
     return !!this.save(kind);
   }
 
+  /** Totals over every ribbon of this kind of ink. */
+  stats(kind: InkKind): RibbonStats {
+    return this.extra.ribbonStats[kind];
+  }
+
+  /** The drawing of the ribbon board solved most recently with this kind of ink. */
+  lastDrawing(kind: InkKind): Drawing | null {
+    const inks = kind === 'two' ? 2 : 1;
+    return this.extra.gallery.find((drawing) => drawing.kind === 'ribbon' && drawing.inks === inks) ?? null;
+  }
+
   /** Boards solved in the ribbon of this kind (the one being played). */
   solvedCount(kind: InkKind): number {
     return this.save(kind)?.current ?? 0;
@@ -60,7 +71,7 @@ export class RibbonController {
     this.session = null;
     this.sessionKey = '';
     this.puzzleCache.clear();
-    this.extra.ribbons[kind] = { seed: randomSeed(), difficulty, current: 0, boards: {}, startedAt: Date.now() };
+    this.extra.ribbons[kind] = { v: PUZZLE_FORMAT, seed: randomSeed(), difficulty, current: 0, boards: {}, startedAt: Date.now() };
     this.store.save();
     this.store.notifyListeners();
   }
@@ -117,6 +128,7 @@ export class RibbonController {
         session.usedHelp = saved.usedHelp;
         session.clock.reset(saved.elapsedMs);
       }
+      session.refreshAutoMarks(this.store.autoMarksOn());
       this.session = session;
       this.sessionKey = key;
     } catch {
@@ -194,10 +206,17 @@ export class RibbonController {
     };
   }
 
+  /** Redraw Auto-X on the board in play (after the setting was switched). */
+  refreshAutoMarks(kind: InkKind): void {
+    const session = this.active(kind);
+    if (session?.refreshAutoMarks(this.store.autoMarksOn())) this.changed(kind);
+  }
+
   private changed(kind: InkKind): void {
     const session = this.active(kind);
     const ribbon = this.save(kind);
     if (!session || !ribbon) return;
+    session.refreshAutoMarks(this.store.autoMarksOn());
     if (this.store.settings.warnWrong && session.wrongCells().length > 0) session.usedHelp = true;
     if (session.checkSolved()) this.solved(kind, session, ribbon);
     else this.record(ribbon, session);

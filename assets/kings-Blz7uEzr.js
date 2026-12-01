@@ -1,8 +1,8 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { r as randomSeed, S as SeededRandom, i as isPlainObject, a as isIntegerInRange, b as Stopwatch, h as hapticTap, I as ICONS, c as createDailyList, f as formatDuration, d as createPickerRow, e as buildSettingsScreen, g as createToggleRow, w as webStorage } from "./settingsLayout-CMLPZhXt.js";
-import { i as isDateKey, s as shiftDate, d as dailyKey, a as dateKey, b as dailySeed, r as registerThemeExtension, c as createElement, e as createSegmentedControl, f as capitalize, g as formatDate, h as confirmSheet, o as openSheet, j as applyTheme, k as siteTheme } from "./index-B_6vTv4Q.js";
+import { r as randomSeed, S as SeededRandom, a as Stopwatch, h as hapticTap, c as createStreakBanner, b as createDailyList, f as formatDuration, d as createPickerRow, e as buildSettingsScreen, g as createToggleRow, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-c0F8DFji.js";
+import { e as emptyStreak, i as isPlainObject, p as parseStreak, a as isIntegerInRange, b as isDateKey, s as shiftDate, d as dailyKey, c as dateKey, l as liveStreak, r as recordFullDay, f as dailySeed, g as registerThemeExtension, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, m as formatDate, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-B733mcnk.js";
 const cellOf = (size, row, col) => row * size + col;
 const rowOf = (size, cell) => cell / size | 0;
 const colOf = (size, cell) => cell % size;
@@ -1978,7 +1978,9 @@ function defaultData() {
     custom: { difficulty: "medium", size: 8 },
     game: null,
     dailies: {},
-    recent: []
+    recent: [],
+    streak: emptyStreak(),
+    tutorialSeen: false
   };
 }
 const STORAGE_KEY = "kings.save.v1";
@@ -2128,7 +2130,9 @@ function parseAppData(raw) {
     custom: parseCustom(parsed.custom, base.custom),
     game,
     dailies: parsed.v >= 4 ? parseDailies(parsed.dailies) : {},
-    recent
+    recent,
+    streak: parseStreak(parsed.streak),
+    tutorialSeen: parsed.tutorialSeen === true
   };
 }
 async function loadData(storage) {
@@ -2150,6 +2154,8 @@ class Store {
     __publicField(this, "active", "main");
     /** Time on the game being looked at. Runs only while the game screen is open and visible. */
     __publicField(this, "clock", new Stopwatch());
+    /** The game screen is showing, so a puzzle put in hand starts its stopwatch at once. */
+    __publicField(this, "clockWanted", false);
     __publicField(this, "view", freshView());
     /** True while a puzzle is being generated for the player to start. */
     __publicField(this, "loading", false);
@@ -2267,15 +2273,18 @@ class Store {
     this.active = slot;
     this.view = freshView();
     this.clock.reset(this.game?.elapsedMs ?? 0);
+    if (this.clockWanted) this.resumeClock();
   }
   /* ---------------------------------------------------------------- the clock and daily puzzles */
   /** Start counting (the game screen is showing an unfinished puzzle). */
   resumeClock() {
+    this.clockWanted = true;
     const game = this.game;
     if (game && !game.solved) this.clock.start();
   }
   /** Stop counting and save the time (the game screen was left or hidden). */
   pauseClock() {
+    this.clockWanted = false;
     if (!this.clock.running) return;
     this.clock.pause();
     if (this.game && !this.game.solved) this.persist();
@@ -2291,6 +2300,16 @@ class Store {
   /** The record of a daily puzzle, if it has been opened. Defaults to today. */
   dailyRecord(difficulty, date = dateKey()) {
     return this.data.dailies[dailyKey(date, difficulty)] ?? null;
+  }
+  /** Days in a row (up to today or yesterday) with all four dailies solved. */
+  streak() {
+    return liveStreak(this.data.streak);
+  }
+  /** Remember that the tutorial was opened, so it does not open by itself again. */
+  markTutorialSeen() {
+    if (this.data.tutorialSeen) return;
+    this.data.tutorialSeen = true;
+    this.persist();
   }
   /** How many of the four dailies of `date` are finished. */
   dailiesDone(date = dateKey()) {
@@ -2470,6 +2489,7 @@ class Store {
     this.view = freshView();
     this.gesture.reset();
     this.clock.reset(0);
+    if (this.clockWanted) this.resumeClock();
     this.persist();
     if (mode === "standard") this.deps.source.prefetch(this.data.difficulty);
     else this.deps.source.prefetch(this.data.custom.difficulty, this.data.custom.size);
@@ -2683,6 +2703,7 @@ class Store {
         record.elapsedMs = game.elapsedMs;
         record.noHints = noHints;
       }
+      if (this.dailiesDone(game.date) === DIFFICULTIES.length) recordFullDay(this.data.streak, game.date, dateKey());
     }
     this.view.completion = { mode: game.mode, level: game.level, noHints, elapsedMs: game.elapsedMs };
     this.view.hint = null;
@@ -3004,12 +3025,14 @@ function createHomeScreen(context) {
   );
   statCard.style.setProperty("--cols", "2");
   const dailyChip = createElement("span", { class: "chip chip-accent", "data-stat": "daily-done" }, "0/4");
+  const streakCount = createElement("span", { "data-stat": "streak" }, "0");
+  const streakChip = createElement("span", { class: "chip chip-streak", title: "Daily streak: days in a row with every daily solved" }, createElement("span", { html: ICONS.flame }), streakCount);
   const dailyButton = createElement(
     "button",
     { type: "button", class: "entry entry-feature", "aria-label": "Daily puzzles" },
     createElement("span", { class: "ico", html: ICONS.calendar }),
     createElement("span", { class: "name" }, "Daily puzzles"),
-    dailyChip,
+    createElement("span", { class: "chips" }, streakChip, dailyChip),
     createElement("span", { class: "chev", html: ICONS.chevron })
   );
   dailyButton.addEventListener("click", () => context.navigate("daily"));
@@ -3031,6 +3054,13 @@ function createHomeScreen(context) {
     createElement("span", { class: "chev", html: ICONS.chevron })
   );
   rulesButton.addEventListener("click", () => context.navigate("rules"));
+  const tutorialButton = createElement(
+    "button",
+    { type: "button", class: "entry", "aria-label": "Tutorial", onClick: () => context.navigate("tutorial") },
+    createElement("span", { class: "ico", html: ICONS.tutorial }),
+    createElement("span", { class: "name" }, "Tutorial"),
+    createElement("span", { class: "chev", html: ICONS.chevron })
+  );
   playButton.addEventListener("click", async () => {
     if (store.loading) return;
     if (store.hasUnsavedProgress("custom")) {
@@ -3079,7 +3109,7 @@ function createHomeScreen(context) {
       createElement("div", { class: "play-block" }, createElement("div", { class: "level-line" }, levelText, progressChip), playButton),
       difficulty.element,
       statCard,
-      createElement("div", { class: "home-links" }, dailyButton, customButton, rulesButton)
+      createElement("div", { class: "home-links" }, dailyButton, customButton, tutorialButton, rulesButton)
     )
   );
   return {
@@ -3089,6 +3119,10 @@ function createHomeScreen(context) {
       progressChip.hidden = !store.hasGameInProgress("standard");
       customChip.hidden = !store.hasGameInProgress("custom");
       dailyChip.textContent = `${store.dailiesDone()}/${DIFFICULTIES.length}`;
+      const streak = store.streak();
+      streakCount.textContent = String(streak);
+      streakChip.classList.toggle("lit", streak > 0);
+      streakChip.setAttribute("aria-label", `${streak}-day daily streak`);
       difficulty.setValue(store.difficulty);
       completed.textContent = String(store.currentStats.completed);
       noHints.textContent = String(store.currentStats.noHints);
@@ -3204,6 +3238,7 @@ function createCustomScreen(context) {
 function createDailyScreen(context) {
   const { store } = context;
   const dateLine = createElement("p", { class: "daily-date" });
+  const streakBanner = createStreakBanner();
   const list = createDailyList(async (difficulty) => {
     if (store.loading) return;
     await store.openDaily(difficulty);
@@ -3223,6 +3258,7 @@ function createDailyScreen(context) {
       { class: "page" },
       createElement("h1", null, "Daily puzzles"),
       dateLine,
+      streakBanner.element,
       list.element,
       createElement("p", { class: "fine" }, "Everyone gets the same four puzzles each day. Your time is kept while the puzzle is open, even if you close the browser, and each puzzle is saved on this device. A new set arrives at midnight.")
     )
@@ -3232,6 +3268,7 @@ function createDailyScreen(context) {
     update() {
       const today = dateKey();
       dateLine.textContent = `${formatDate(today)} · ${store.dailiesDone(today)} of ${DIFFICULTIES.length} solved`;
+      streakBanner.update(store.streak(), store.data.streak.best, store.dailiesDone(today), DIFFICULTIES.length);
       list.update(
         DIFFICULTIES.map((difficulty) => {
           const rec = store.dailyRecord(difficulty, today);
@@ -3508,6 +3545,7 @@ class BoardView {
   }
 }
 const TOAST_MS = 4500;
+const COMPLETION_DELAY_MS = 1e3;
 function actionButton(kind, label, icon, onClick) {
   return createElement(
     "button",
@@ -3742,58 +3780,71 @@ function createGameScreen(context) {
     }
   }
   let completionEl = null;
+  let completionTimer;
   function renderCompletion() {
     const done = store.view.completion;
-    if (done && !completionEl) {
-      const custom = done.mode === "custom";
-      const daily = done.mode === "daily";
-      const nextLabel = daily ? "Daily puzzles" : custom ? "New puzzle" : "Next level";
-      const next = createElement("button", { type: "button", class: "btn-primary", "aria-label": nextLabel }, nextLabel);
-      next.addEventListener("click", async () => {
-        if (daily) {
-          context.navigate("daily");
-          return;
-        }
-        if (store.loading) return;
-        const spinner = setTimeout(() => next.classList.add("busy"), 160);
-        try {
-          if (custom) await store.startCustom();
-          else await store.startLevel();
-        } finally {
-          clearTimeout(spinner);
-          next.classList.remove("busy");
-        }
-      });
-      const title = daily ? "Daily complete" : custom ? "Puzzle complete" : `Level ${done.level} complete`;
-      const subText = daily ? `${formatDuration(done.elapsedMs)}${done.noHints ? " · no hints used" : " · solved with a little help"}` : done.noHints ? "No hints used" : "Solved with a little help";
-      completionEl = createElement(
+    if (done && !completionEl && completionTimer === void 0) {
+      completionTimer = setTimeout(() => {
+        completionTimer = void 0;
+        if (store.view.completion === done) showCompletion(done);
+      }, COMPLETION_DELAY_MS);
+    } else if (!done) {
+      clearTimeout(completionTimer);
+      completionTimer = void 0;
+      if (completionEl) {
+        completionEl.remove();
+        completionEl = null;
+      }
+    }
+  }
+  function showCompletion(done) {
+    const custom = done.mode === "custom";
+    const daily = done.mode === "daily";
+    const nextLabel = daily ? "Daily puzzles" : custom ? "New puzzle" : "Next level";
+    const next = createElement("button", { type: "button", class: "btn-primary", "aria-label": nextLabel }, nextLabel);
+    next.addEventListener("click", async () => {
+      if (daily) {
+        context.navigate("daily");
+        return;
+      }
+      if (store.loading) return;
+      const spinner = setTimeout(() => next.classList.add("busy"), 160);
+      try {
+        if (custom) await store.startCustom();
+        else await store.startLevel();
+      } finally {
+        clearTimeout(spinner);
+        next.classList.remove("busy");
+      }
+    });
+    const title = daily ? "Daily complete" : custom ? "Puzzle complete" : `Level ${done.level} complete`;
+    const subText = `${formatDuration(done.elapsedMs)}${done.noHints ? " · no hints used" : " · solved with a little help"}`;
+    const streak = store.streak();
+    completionEl = createElement(
+      "div",
+      { class: "modal docked", role: "dialog", "aria-modal": "true", "aria-label": title },
+      createElement(
         "div",
-        { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title },
+        { class: "card" },
+        createElement("h2", null, title),
+        createElement("p", { class: done.noHints ? "sub good" : "sub" }, subText),
+        daily && streak > 0 ? createElement("p", { class: "streak-line" }, createElement("span", { html: ICONS.flame }), `${streak}-day streak`) : null,
         createElement(
           "div",
-          { class: "card" },
-          createElement("div", { class: "badge", html: pieceMarkup(store.data.settings.glyph) }),
-          createElement("h2", null, title),
-          createElement("p", { class: done.noHints ? "sub good" : "sub" }, subText),
-          createElement(
-            "div",
-            { class: "stack" },
-            next,
-            createElement("button", { type: "button", class: "btn-quiet", onClick: () => context.navigate("home") }, "Home")
-          )
+          { class: "stack" },
+          next,
+          createElement("button", { type: "button", class: "btn-quiet", onClick: () => context.navigate("home") }, "Home")
         )
-      );
-      element.append(completionEl);
-    } else if (!done && completionEl) {
-      completionEl.remove();
-      completionEl = null;
-    }
+      )
+    );
+    guardTapThrough(completionEl);
+    element.append(completionEl);
   }
   function renderSub() {
     const game = store.game;
     if (!game) return;
     const size = `${capitalize(game.puzzle.difficulty)} · ${game.puzzle.n}×${game.puzzle.n}`;
-    subEl.textContent = game.mode === "daily" && game.date ? `${formatDate(game.date)} · ${size} · ${formatDuration(store.elapsedMs())}` : size;
+    subEl.textContent = game.mode === "daily" && game.date ? `${formatDate(game.date)} · ${size} · ${formatDuration(store.elapsedMs())}` : `${size} · ${formatDuration(store.elapsedMs())}`;
   }
   let ticks = 0;
   const clockTimer = setInterval(() => {
@@ -3996,6 +4047,134 @@ function createStatsScreen(context) {
     }
   };
 }
+function sketch(rows, solution) {
+  const letters = [];
+  const regions = [...rows.join("")].map((letter) => {
+    if (!letters.includes(letter)) letters.push(letter);
+    return letters.indexOf(letter);
+  });
+  return { n: rows.length, regions, solution: solution.slice(), difficulty: "easy", seed: 0, grade: { maxLevel: 0, score: 0, steps: 0 } };
+}
+function kingsTutorial() {
+  const puzzle = sketch(["AABBB", "ACCBB", "ACCCB", "DDCEE", "DDEEE"], [0, 2, 4, 1, 3]);
+  const answer = puzzle.solution.map((col, row) => row * puzzle.n + col);
+  return [
+    {
+      title: "The goal",
+      text: "Place one king in every row, every column and every coloured region. This is a finished board: five rows, five columns, five colours, one king in each.",
+      stage: { puzzle, kings: answer, readOnly: true }
+    },
+    {
+      title: "Placing a king",
+      text: "Tap a cell twice quickly to put a king on it. Tap a king once to take it away.",
+      task: "Put a king on the highlighted cell.",
+      doneText: "That is a king.",
+      stage: { puzzle, highlight: [0], goal: (game) => game.cells[0] === KING }
+    },
+    {
+      title: "Kings never touch",
+      text: "Two kings may never touch, not even at a corner. Kings that break a rule turn red.",
+      task: "These two kings touch at a corner. Take one of them away with a single tap.",
+      doneText: "No more clash.",
+      stage: { puzzle, kings: [0, 6], goal: (game) => kingsOf(game).length === 1 }
+    },
+    {
+      title: "Marking with X",
+      text: "A single tap puts an X on a cell, a note that it cannot hold a king. Tap the X to clear it. Press and drag to mark several cells at once.",
+      task: "The king rules out the rest of its row. Put an X on the other four cells of the top row.",
+      doneText: "Marked. Cells you rule out make the king’s place easier to see.",
+      stage: { puzzle, kings: [0], highlight: [1, 2, 3, 4], goal: (game) => [1, 2, 3, 4].every((cell) => isMarkValue(game.cells[cell])) }
+    },
+    {
+      title: "Auto-X",
+      text: "With Auto-X on (in Settings), a new king marks every cell it rules out: its row, its column, its region and the cells around it.",
+      task: "Put a king on the highlighted cell and watch the Xs appear.",
+      doneText: "Every cell that king rules out is marked.",
+      stage: { puzzle, kings: [0], highlight: [7], autoX: true, goal: (game) => game.cells[7] === KING }
+    },
+    {
+      title: "Your turn",
+      text: "Two kings are placed. Each region, row and column still needs one. Use the Xs to rule cells out.",
+      task: "Finish the board.",
+      doneText: "Solved! Bigger boards work the same way. If you get stuck, Hint explains the next step.",
+      stage: { puzzle, kings: [0, 7] }
+    }
+  ];
+}
+function createKingsPlayer(context, changed) {
+  let stage = null;
+  let game = null;
+  const goalMet = () => {
+    if (!stage || !game || stage.readOnly) return false;
+    return stage.goal ? stage.goal(game) : isComplete(game);
+  };
+  const locked = () => !game || !!stage?.readOnly || goalMet();
+  const render = () => {
+    if (!stage || !game) return;
+    const met = goalMet();
+    game.solved = !!stage.readOnly || met;
+    const view = { ...freshView(), hint: stage.highlight && !met ? { kind: "elimination", text: "", targets: stage.highlight, related: [] } : null };
+    board.render(game, view, conflictingKings(conflictsOf(game)), context.store.data.settings.glyph);
+  };
+  const afterMove = () => {
+    if (game && stage?.autoX) refreshAutoMarks(game, true);
+    render();
+    changed();
+  };
+  const ops = {
+    stateOf(cell) {
+      const value = game?.cells[cell] ?? EMPTY;
+      return value === KING ? "king" : isMarkValue(value) ? "mark" : "empty";
+    },
+    put(cell, to) {
+      if (!game) return;
+      game.cells[cell] = to === "king" ? KING : to === "mark" ? MARK : EMPTY;
+      afterMove();
+    },
+    refused() {
+    },
+    finish() {
+    }
+  };
+  const gesture = new BoardGesture(ops);
+  const input = {
+    down(cell, now) {
+      if (!locked()) gesture.begin(cell, now);
+    },
+    drag: (cell) => gesture.drag(cell),
+    up: () => gesture.end(),
+    cancel: () => gesture.cancel(),
+    cycle(cell) {
+      if (locked() || !game) return;
+      tapCell(game, cell);
+      afterMove();
+    }
+  };
+  const board = new BoardView(input);
+  return {
+    element: board.frame,
+    load(next) {
+      stage = next;
+      game = createGame(next.puzzle, 0, assignColors(next.puzzle.n, next.puzzle.regions, 1), "custom");
+      for (const cell of next.kings ?? []) game.cells[cell] = KING;
+      for (const cell of next.marks ?? []) game.cells[cell] = MARK;
+      if (next.autoX) refreshAutoMarks(game, true);
+      gesture.reset();
+      render();
+    },
+    resize: (width, height) => board.resize(Math.min(width, height)),
+    done: () => goalMet()
+  };
+}
+function createTutorialScreenForKings(context) {
+  return createTutorialScreen({
+    gameName: "Kings",
+    steps: kingsTutorial,
+    createPlayer: (changed) => createKingsPlayer(context, changed),
+    onOpen: () => context.store.markTutorialSeen(),
+    close: () => context.navigate("home")
+  });
+}
 const REST = {
   home: "under",
   game: "right",
@@ -4003,7 +4182,8 @@ const REST = {
   stats: "below",
   custom: "below",
   rules: "below",
-  daily: "below"
+  daily: "below",
+  tutorial: "below"
 };
 class App {
   constructor(root, store, shell) {
@@ -4024,7 +4204,8 @@ class App {
       stats: createStatsScreen(this),
       custom: createCustomScreen(this),
       rules: createRulesScreen(this),
-      daily: createDailyScreen(this)
+      daily: createDailyScreen(this),
+      tutorial: createTutorialScreenForKings(this)
     };
     for (const screen of Object.values(this.screens)) {
       screen.element.classList.add("screen");
@@ -4033,6 +4214,7 @@ class App {
     this.applyPositions();
     store.subscribe(() => this.update());
     for (const screen of Object.values(this.screens)) screen.update();
+    if (!store.data.tutorialSeen) this.navigate("tutorial");
   }
   navigate(to) {
     if (to === this.current) return;
@@ -4041,6 +4223,7 @@ class App {
     this.current = to;
     this.applyPositions();
     if (leaving === "game") this.store.pauseClock();
+    this.screens[leaving].onHide?.();
     this.screens[leaving].update();
     this.screens[to].update();
     if (to === "game") this.store.resumeClock();

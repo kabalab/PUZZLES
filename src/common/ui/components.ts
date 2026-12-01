@@ -66,6 +66,35 @@ export function createSwitchRow(name: string, description: string, initial: bool
   };
 }
 
+/**
+ * A card that appears under a finger (the tap that solved a puzzle) must not take that tap as a
+ * click on one of its buttons. Clicks are ignored for a moment after it appears, and a pointer
+ * click only counts when the press itself started on the card.
+ */
+export function guardTapThrough(element: HTMLElement, quietMs = 450): void {
+  const shownAt = performance.now();
+  let pressedInside = false;
+  element.addEventListener(
+    'pointerdown',
+    () => {
+      pressedInside = performance.now() - shownAt >= quietMs;
+    },
+    true,
+  );
+  element.addEventListener(
+    'click',
+    (event) => {
+      const fromKeyboard = event.detail === 0;
+      const allowed = performance.now() - shownAt >= quietMs && (fromKeyboard || pressedInside);
+      pressedInside = false;
+      if (allowed) return;
+      event.stopPropagation();
+      event.preventDefault();
+    },
+    true,
+  );
+}
+
 export interface SheetHandle {
   close(): void;
 }

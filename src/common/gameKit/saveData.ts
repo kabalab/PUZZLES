@@ -1,6 +1,7 @@
 /** The save document every kit game uses, and how it is read back safely. */
 import { dateKey, isDateKey, shiftDate, type DailyEntry } from '../utils/daily';
 import { isIntegerInRange, isPlainObject, type KeyValueStore } from '../utils/storage';
+import { emptyStreak, parseStreak, type Streak } from '../utils/streak';
 import { DIFFICULTIES, isDifficulty, type Difficulty, type GameDefinition, type PuzzleBase } from './gameDefinition';
 import type { SavedSession } from './session';
 
@@ -42,6 +43,10 @@ export interface GameSaveData {
   stats: Record<string, Record<Difficulty, DifficultyStat>>;
   main: SavedSession | null;
   dailies: Record<string, DailyRecord>;
+  /** Days in a row with every daily solved. */
+  streak: Streak;
+  /** The tutorial has been opened once (it opens by itself on a first visit). */
+  tutorialSeen: boolean;
   /** Whatever the game itself keeps (ribbons, a gallery of drawings). */
   extra: Record<string, unknown>;
 }
@@ -68,6 +73,8 @@ export function defaultSaveData<TPuzzle extends PuzzleBase, TBoard>(definition: 
     stats,
     main: null,
     dailies: {},
+    streak: emptyStreak(),
+    tutorialSeen: false,
     extra: {},
   };
 }
@@ -159,6 +166,8 @@ export function parseSaveData<TPuzzle extends PuzzleBase, TBoard>(
     stats,
     main,
     dailies: parseDailies(definition, raw.dailies, today),
+    streak: parseStreak(raw.streak),
+    tutorialSeen: raw.tutorialSeen === true,
     extra: parseExtra ? parseExtra(raw.extra) : isPlainObject(raw.extra) ? { ...raw.extra } : {},
   };
 }

@@ -81,9 +81,9 @@ Measured on the development machine: Easy and Medium take a few milliseconds, Ha
 
 A hint is always a real deduction made by the same rules the grader uses, so it is never a guess and it names exactly one cell.
 
-1. If a field already breaks a rule (too many cells, two numbers, shut in too small), warn and highlight it.
+1. If a field already breaks a rule (too many cells, two numbers, shut in too small), warn, say which rule it breaks and why, and highlight it.
 2. If a coloured cell disagrees with the solution, warn about that cell.
-3. Otherwise report the simplest rule that settles a cell the player has not coloured, in order `done`, `merge`, `extend`, `reach`, `count`, `cut`, with a sentence in plain language ("The 1 at row 2, column 3 already has all its cells, so ... every cell around it must be shadow"). The target is outlined, the cells that explain it are lightly marked and everything else dims.
+3. Otherwise report the simplest rule that settles a cell the player has not coloured, in order `done`, `merge`, `extend`, `reach`, `count`, `cut`. The sentence states the rule behind the step before applying it ("A field is exactly as big as its number. The 1 at row 2, column 3 already has all 1 cell, so its field is finished and cannot grow: every cell touching it ... must be the other colour"), so the player learns the technique and not only the move. The target is outlined, the cells that explain it are lightly marked and everything else dims.
 4. If no rule applies, "what if": try a cell one way, follow the rules, and explain where it breaks.
 5. Failing that, name a cell and say it needs a longer chain.
 

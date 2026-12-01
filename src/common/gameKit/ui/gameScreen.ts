@@ -1,13 +1,15 @@
 import { formatDate } from '../../utils/daily';
-import { createSegmentedControl } from '../../ui/components';
+import { createSegmentedControl, guardTapThrough } from '../../ui/components';
 import { capitalize, createElement } from '../../ui/dom';
 import { ICONS } from '../../ui/icons';
 import { formatDuration } from '../../utils/stopwatch';
 import type { Difficulty, PuzzleBase } from '../gameDefinition';
+import type { Completion } from '../gameStore';
 import { DIFFICULTY_OPTIONS } from './homeScreen';
 import type { ScreenContext, Screen } from './types';
 
 const TOAST_DURATION_MS = 4500;
+const COMPLETION_DELAY_MS = 1000;
 
 function actionButton(kind: string, label: string, icon: string, onClick: () => void): HTMLButtonElement {
   return createElement('button', { type: 'button', class: `action ${kind}`, 'aria-label': label, onClick }, createElement('span', { html: icon }), createElement('span', null, label));
@@ -210,63 +212,78 @@ export function createGameScreen<TPuzzle extends PuzzleBase, TBoard>(context: Sc
   }
 
   let completionCard: HTMLElement | null = null;
+  let completionTimer: ReturnType<typeof setTimeout> | undefined;
   function renderCompletion(): void {
     const completion = store.viewState.completion;
-    if (completion && !completionCard) {
-      const isDaily = completion.mode === 'daily';
-      const nextLabel = isDaily ? 'Daily puzzles' : 'Next puzzle';
-      const nextButton = createElement('button', { type: 'button', class: 'btn-primary', 'aria-label': nextLabel }, nextLabel);
-      nextButton.addEventListener('click', async () => {
-        if (isDaily) {
-          store.closeCompletion();
-          context.navigate('daily');
-          return;
-        }
-        if (store.loading) return;
-        const spinnerTimer = setTimeout(() => nextButton.classList.add('busy'), 160);
-        try {
-          await store.nextLevel();
-        } finally {
-          clearTimeout(spinnerTimer);
-          nextButton.classList.remove('busy');
-        }
-      });
-      const title = isDaily ? 'Daily complete' : `Level ${completion.level} complete`;
-      const summary = `${formatDuration(completion.elapsedMs)}${completion.noHints ? ' \u00b7 no hints used' : ' \u00b7 solved with a little help'}`;
-      const session = store.game;
-      completionCard = createElement(
+    if (completion && !completionCard && completionTimer === undefined) {
+      // the finished board is shown on its own for a moment before the card comes up
+      completionTimer = setTimeout(() => {
+        completionTimer = undefined;
+        if (store.viewState.completion === completion) showCompletionCard(completion);
+      }, COMPLETION_DELAY_MS);
+    } else if (!completion) {
+      clearTimeout(completionTimer);
+      completionTimer = undefined;
+      if (completionCard) {
+        completionCard.remove();
+        completionCard = null;
+      }
+    }
+  }
+
+  function showCompletionCard(completion: Completion): void {
+    const isDaily = completion.mode === 'daily';
+    const nextLabel = isDaily ? 'Daily puzzles' : 'Next puzzle';
+    const nextButton = createElement('button', { type: 'button', class: 'btn-primary', 'aria-label': nextLabel }, nextLabel);
+    nextButton.addEventListener('click', async () => {
+      if (isDaily) {
+        store.closeCompletion();
+        context.navigate('daily');
+        return;
+      }
+      if (store.loading) return;
+      const spinnerTimer = setTimeout(() => nextButton.classList.add('busy'), 160);
+      try {
+        await store.nextLevel();
+      } finally {
+        clearTimeout(spinnerTimer);
+        nextButton.classList.remove('busy');
+      }
+    });
+    const title = isDaily ? 'Daily complete' : `Level ${completion.level} complete`;
+    const summary = `${formatDuration(completion.elapsedMs)}${completion.noHints ? ' \u00b7 no hints used' : ' \u00b7 solved with a little help'}`;
+    const streak = store.streak();
+    const streakLine = isDaily && streak > 0 ? createElement('p', { class: 'streak-line' }, createElement('span', { html: ICONS.flame }), `${streak}-day streak`) : null;
+    completionCard = createElement(
+      'div',
+      { class: 'modal docked', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      createElement(
         'div',
-        { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+        { class: 'card' },
+        createElement('h2', null, title),
+        createElement('p', { class: completion.noHints ? 'sub good' : 'sub' }, summary),
+        streakLine,
         createElement(
           'div',
-          { class: 'card' },
-          createElement('div', { class: 'badge', html: session && ui.completionBadge ? ui.completionBadge(session) : ICONS.check }),
-          createElement('h2', null, title),
-          createElement('p', { class: completion.noHints ? 'sub good' : 'sub' }, summary),
+          { class: 'stack' },
+          nextButton,
           createElement(
-            'div',
-            { class: 'stack' },
-            nextButton,
-            createElement(
-              'button',
-              {
-                type: 'button',
-                class: 'btn-quiet',
-                onClick: () => {
-                  store.closeCompletion();
-                  context.navigate('home');
-                },
+            'button',
+            {
+              type: 'button',
+              class: 'btn-quiet',
+              onClick: () => {
+                store.closeCompletion();
+                context.navigate('home');
               },
-              'Home',
-            ),
+            },
+            'Home',
           ),
         ),
-      );
-      element.append(completionCard);
-    } else if (!completion && completionCard) {
-      completionCard.remove();
-      completionCard = null;
-    }
+      ),
+    );
+    guardTapThrough(completionCard);
+    element.append(completionCard);
   }
 
   /** The line under the title: the size and difficulty; a daily also shows its day and a running clock. */

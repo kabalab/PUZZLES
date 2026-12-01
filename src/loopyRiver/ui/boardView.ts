@@ -152,7 +152,12 @@ export function createLoopyBoardView(host: BoardHost<LoopyPuzzle, LoopyBoard>): 
       const [bx, by] = centreOf(geometry.secondCellOf[edge] as number);
       layers.over.append(svgNode('path', { d: `M${ax} ${ay}L${bx} ${by}` }, kind));
     };
-    for (const edge of edgeTargets) drawEdge(edge, 'lp-target');
+    // a hint that asks for a pipe shows it faintly, where it goes
+    const ghostPipe = hint?.answer?.value === 'ink' && hint.tone === 'info';
+    for (const edge of edgeTargets) {
+      drawEdge(edge, 'lp-target');
+      if (ghostPipe && board.edges[edge] !== LINE) drawEdge(edge, 'lp-ghost');
+    }
     for (const i of cellTargets) drawRing(i, 'target');
     if (hint) for (const target of hint.related) if (target < edgeIdOffset && !cellTargets.includes(target)) drawRing(target, 'related');
     for (const i of render.conflicts) if (i < edgeIdOffset) drawRing(i, 'conflict');

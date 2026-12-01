@@ -2,7 +2,8 @@
  * Making Inkflow puzzles.
  *
  *   1. Grow a random shape (or two) that obeys the rules, so a solution exists.
- *   2. Print a number on every empty cell. Check by exhaustive search that one solution is left.
+ *   2. Print a number on every empty cell: the run lengths of ink around it (per colour with two
+ *      inks). Check by exhaustive search that one solution is left.
  *   3. Take numbers (and given inks) away in random order, keeping each removal only while the
  *      puzzle stays certified: one solution, and solvable by the grader at the wanted level.
  *   4. Grade the result and accept it only if it is the requested difficulty.
@@ -13,14 +14,14 @@
 import type { Difficulty } from '../../common/gameKit/gameDefinition';
 import { mixSeed } from '../../common/utils/hash';
 import { SeededRandom } from '../../common/utils/random';
-import { boardGeometry, groupsAround } from './geometry';
+import { boardGeometry, runCodeAround } from './geometry';
 import { grade, type Grade, type Stage } from './grader';
 import { portRow } from './ribbon';
 import { initialState } from './rules';
 import { solve } from './solver';
-import { FIXED_EMPTY, FREE, GIVEN_A, GIVEN_B, inkCount, RIBBON_SIZE, SIZES, type InkPuzzle } from './types';
+import { FIXED_EMPTY, FREE, GIVEN_A, GIVEN_B, inkCount, PUZZLE_FORMAT, RIBBON_SIZE, SIZES, type InkPuzzle } from './types';
 
-export const GENERATOR_VERSION = 1;
+export const GENERATOR_VERSION = 3;
 
 /** Why attempts were thrown away (for tuning and tests). */
 export const attemptStats = { grow: 0, notUnique: 0, ungraded: 0, wrongTier: 0, ok: 0 };
@@ -30,8 +31,17 @@ interface PuzzleSpec {
   seed: number;
   inks: 1 | 2;
   size: number;
-  /** Cells fixed by the ribbon's links (FREE for an ordinary puzzle). */
+  /** Cells fixed by the ribbon's link from the board above (FREE for an ordinary puzzle). */
   fixed: number[];
+  /**
+   * A ribbon board's bottom row: what the solution must hold there (0 empty, 1 ink A, 2 ink B)
+   * so the next board can continue it. It is not given to the player. Null for other puzzles.
+   */
+  bottomRow: number[] | null;
+  /** May the puzzle give away inked cells to make its solution unique? (Never on a ribbon.) */
+  allowGivens: boolean;
+  /** Accept any certified puzzle, not only one of the requested grade (the last resort). */
+  relaxed?: boolean;
 }
 
 /** Which stage each difficulty is solved with, and the stage it must actually need. */
@@ -60,13 +70,14 @@ function growSolution(random: SeededRandom, spec: PuzzleSpec): number[] | null {
     if (fixed[i] === GIVEN_A) solution[i] = 1;
     if (fixed[i] === GIVEN_B) solution[i] = 2;
   }
+  // the bottom row of a ribbon board is decided in advance; nothing else may grow into it
+  const bottomStart = cellCount - size;
+  const settled = (i: number): boolean => fixed[i] !== FREE || (spec.bottomRow !== null && i >= bottomStart);
+  if (spec.bottomRow) spec.bottomRow.forEach((value, col) => (solution[bottomStart + col] = value));
   const isFreeOrGiven = (i: number): boolean => fixed[i] === FREE || fixed[i] === GIVEN_A || fixed[i] === GIVEN_B;
-  const canPlace = (i: number, colour: number): boolean => {
-    if (solution[i] !== 0 || fixed[i] !== FREE) return false;
-    for (const neighbour of geometry.neighbours[i] as number[]) {
-      const neighbourValue = solution[neighbour] as number;
-      if (neighbourValue !== 0 && neighbourValue !== colour) return false;
-    }
+  // the two inks may touch freely; the only thing a new cell must avoid is a full 2 x 2 block
+  const canPlace = (i: number, _colour: number): boolean => {
+    if (solution[i] !== 0 || settled(i)) return false;
     for (const blockId of geometry.blocksOf[i] as number[]) {
       let inkedCells = 0;
       for (const cell of geometry.blocks[blockId] as number[]) if (cell !== i && solution[cell] !== 0) inkedCells++;
@@ -75,13 +86,13 @@ function growSolution(random: SeededRandom, spec: PuzzleSpec): number[] | null {
     return true;
   };
 
-  const usableCount = [...Array(cellCount).keys()].filter((i) => fixed[i] !== FIXED_EMPTY).length;
+  const usableCount = [...Array(cellCount).keys()].filter((i) => !settled(i)).length + size;
   const targetEach = Math.max(4, Math.round((usableCount * TIERS[spec.difficulty].inkFraction * (0.9 + random.nextFloat() * 0.25)) / inks));
 
   for (let colour = 1; colour <= inks; colour++) {
     // the cells of this colour so far (the ribbon's links)
     if (!solution.includes(colour)) {
-      const starts = [...Array(cellCount).keys()].filter((i) => canPlace(i, colour) && !(colour === 2 && (geometry.neighbours[i] as number[]).some((neighbour) => solution[neighbour] === 1)));
+      const starts = [...Array(cellCount).keys()].filter((i) => canPlace(i, colour));
       if (starts.length === 0) return null;
       solution[random.pickOne(starts)] = colour;
     }
@@ -96,36 +107,55 @@ function growSolution(random: SeededRandom, spec: PuzzleSpec): number[] | null {
         solution[cell] = colour;
       }
     }
-    // then grow it
-    let count = solution.filter((value) => value === colour).length;
-    for (let guard = 0; guard < cellCount * 6 && count < targetEach; guard++) {
-      // cells that touch the shape at only one side are favoured, so it grows in branches
-      const options: GrowthOption[] = [];
-      for (let i = 0; i < cellCount; i++) {
-        if (solution[i] !== colour) continue;
-        for (const neighbour of geometry.neighbours[i] as number[]) {
-          if (!canPlace(neighbour, colour) || !isFreeOrGiven(neighbour)) continue;
-          let touching = 0;
-          for (const nextNeighbour of geometry.neighbours[neighbour] as number[]) if (solution[nextNeighbour] === colour) touching++;
-          options.push({ cell: neighbour, weight: touching === 1 ? 4 : 1 });
-        }
-      }
-      if (options.length === 0) break;
-      const total = options.reduce((sum, option) => sum + option.weight, 0);
-      let remaining = random.nextFloat() * total;
-      let chosen = options[0] as GrowthOption;
-      for (const option of options) {
-        remaining -= option.weight;
-        if (remaining <= 0) {
-          chosen = option;
-          break;
-        }
-      }
-      solution[chosen.cell] = colour;
-      count++;
-    }
-    if (count < Math.min(targetEach, 4)) return null;
   }
+
+  // then grow the inks in turn, so that they weave around each other instead of one taking
+  // all the room; a cell beside the other ink is favoured, so the two shapes hug and wind together
+  const grow = (colour: number): boolean => {
+    const options: GrowthOption[] = [];
+    for (let i = 0; i < cellCount; i++) {
+      if (solution[i] !== colour) continue;
+      for (const neighbour of geometry.neighbours[i] as number[]) {
+        if (!canPlace(neighbour, colour) || !isFreeOrGiven(neighbour)) continue;
+        let touching = 0;
+        let touchingOther = 0;
+        for (const nextNeighbour of geometry.neighbours[neighbour] as number[]) {
+          if (solution[nextNeighbour] === colour) touching++;
+          else if (solution[nextNeighbour] !== 0) touchingOther++;
+        }
+        // cells that touch the shape at only one side are favoured, so it grows in branches
+        options.push({ cell: neighbour, weight: (touching === 1 ? 4 : 1) * (touchingOther > 0 ? 5 : 1) });
+      }
+    }
+    if (options.length === 0) return false;
+    const total = options.reduce((sum, option) => sum + option.weight, 0);
+    let remaining = random.nextFloat() * total;
+    let chosen = options[0] as GrowthOption;
+    for (const option of options) {
+      remaining -= option.weight;
+      if (remaining <= 0) {
+        chosen = option;
+        break;
+      }
+    }
+    solution[chosen.cell] = colour;
+    return true;
+  };
+  const counts = new Array<number>(inks + 1).fill(0);
+  for (const value of solution) if (value > 0) counts[value] = (counts[value] as number) + 1;
+  const stuck = new Array<boolean>(inks + 1).fill(false);
+  for (let guard = 0; guard < cellCount * 6 * inks; guard++) {
+    let any = false;
+    for (let colour = 1; colour <= inks; colour++) {
+      if (stuck[colour] || (counts[colour] as number) >= targetEach) continue;
+      if (grow(colour)) {
+        counts[colour] = (counts[colour] as number) + 1;
+        any = true;
+      } else stuck[colour] = true;
+    }
+    if (!any) break;
+  }
+  for (let colour = 1; colour <= inks; colour++) if ((counts[colour] as number) < Math.min(targetEach, 4)) return null;
   return solution;
 }
 
@@ -202,7 +232,7 @@ function connect(
 
 /* ----------------------------------------------------------------- puzzles */
 
-const hasUniqueSolution = (puzzle: Pick<InkPuzzle, 'n' | 'inks' | 'clues' | 'fixed'>, solution: number[]): boolean => {
+const hasUniqueSolution = (puzzle: Pick<InkPuzzle, 'n' | 'inks' | 'clues' | 'cluesB' | 'fixed'>, solution: number[]): boolean => {
   const search = solve(initialState(puzzle), puzzle, 2);
   const onlySolution = search.solutions[0];
   return search.solutions.length === 1 && !!onlySolution && onlySolution.every((value, i) => value === solution[i]);
@@ -217,25 +247,31 @@ function buildPuzzle(spec: PuzzleSpec, random: SeededRandom): InkPuzzle | null {
     attemptStats.grow++;
     return null;
   }
+  // every empty cell that is not part of a link starts with its number; one ink's runs
+  // count any ink, two inks count each colour separately. A ribbon board's bottom row is the
+  // next board's top row, drawn once with the next board's cells under it, so it carries no
+  // numbers (they would seem to count cells they do not).
   const clues = new Array<number>(cellCount).fill(-1);
+  const cluesB = new Array<number>(cellCount).fill(-1);
   for (let i = 0; i < cellCount; i++) {
-    if (solution[i] === 0 && spec.fixed[i] === FREE) clues[i] = groupsAround(geometry, i, (cell) => solution[cell] !== 0);
-  }
-  // a given ink for each colour that has none (the ribbon's links already give some)
-  const fixed = spec.fixed.slice();
-  const shape = { n: size, inks, clues, fixed };
-  // start generous: every number, one given ink per colour; take away from there
-  for (let colour = 1; colour <= inks; colour++) {
-    if (!fixed.some((fixedValue) => fixedValue === (colour === 1 ? GIVEN_A : GIVEN_B))) {
-      const cells = [...Array(cellCount).keys()].filter((i) => solution[i] === colour);
-      fixed[random.pickOne(cells)] = colour === 1 ? GIVEN_A : GIVEN_B;
+    if (solution[i] !== 0 || spec.fixed[i] !== FREE) continue;
+    if (spec.bottomRow && i >= cellCount - size) continue;
+    if (inks === 1) {
+      clues[i] = runCodeAround(geometry, i, (cell) => solution[cell] !== 0);
+      cluesB[i] = 0;
+    } else {
+      clues[i] = runCodeAround(geometry, i, (cell) => solution[cell] === 1);
+      cluesB[i] = runCodeAround(geometry, i, (cell) => solution[cell] === 2);
     }
   }
+  const fixed = spec.fixed.slice();
+  const shape = { n: size, inks, clues, cluesB, fixed };
   // if the numbers alone leave more than one solution, give away an ink where the two differ
+  // (an ordinary puzzle only; a ribbon board throws the attempt away instead)
   for (let repair = 0; repair < 16; repair++) {
     const solutions = solve(initialState(shape), shape, 2).solutions;
     const alternative = solutions.find((candidate) => candidate.some((value, i) => value !== solution[i]));
-    if (!alternative) break;
+    if (!alternative || !spec.allowGivens) break;
     const cell = alternative.findIndex((value, i) => value !== solution[i] && solution[i] !== 0 && fixed[i] === FREE);
     if (cell < 0) break;
     fixed[cell] = solution[cell] === 1 ? GIVEN_A : GIVEN_B;
@@ -259,11 +295,15 @@ function buildPuzzle(spec: PuzzleSpec, random: SeededRandom): InkPuzzle | null {
   };
   for (const item of removable) {
     const keepClue = clues[item.cell] as number;
+    const keepClueB = cluesB[item.cell] as number;
     const keepFixed = fixed[item.cell] as number;
-    if (item.kind === 'clue') clues[item.cell] = -1;
-    else fixed[item.cell] = FREE;
+    if (item.kind === 'clue') {
+      clues[item.cell] = -1;
+      cluesB[item.cell] = -1;
+    } else fixed[item.cell] = FREE;
     if (!accepts()) {
       clues[item.cell] = keepClue;
+      cluesB[item.cell] = keepClueB;
       fixed[item.cell] = keepFixed;
     }
   }
@@ -272,20 +312,21 @@ function buildPuzzle(spec: PuzzleSpec, random: SeededRandom): InkPuzzle | null {
     attemptStats.ungraded++;
     return null;
   }
-  if (!tier.needs(result)) {
+  if (!spec.relaxed && !tier.needs(result)) {
     attemptStats.wrongTier++;
     return null;
   }
   if (!hasUniqueSolution(shape, solution)) return null;
   attemptStats.ok++;
   return {
-    v: 1,
+    v: PUZZLE_FORMAT,
     seed: spec.seed,
     difficulty: spec.difficulty,
     variant: inks === 2 ? 'two' : 'one',
     n: size,
     inks,
     clues,
+    cluesB,
     fixed,
     solution,
     score: result.score,
@@ -302,23 +343,24 @@ export function generateInkPuzzle(difficulty: Difficulty, seed: number, variant:
   const ribbon = index !== undefined;
   const size = ribbon ? RIBBON_SIZE : SIZES[difficulty];
   const fixed = new Array<number>(size * size).fill(FREE);
+  let bottomRow: number[] | null = null;
   if (ribbon) {
     const boardIndex = Number(index);
-    const layPorts = (row: number, ports: number[]): void => {
-      for (let col = 0; col < size; col++) fixed[row * size + col] = ports[col] === 1 ? GIVEN_A : ports[col] === 2 ? GIVEN_B : FIXED_EMPTY;
-    };
-    if (boardIndex > 0) layPorts(0, portRow(seed, boardIndex - 1, inks, size));
-    layPorts(size - 1, portRow(seed, boardIndex, inks, size));
-  }
-  const spec: PuzzleSpec = { difficulty, seed, inks, size, fixed };
-  const seedRandom = new SeededRandom(mixSeed('inkflow', GENERATOR_VERSION, kind ?? 'one', difficulty, seed, ribbon ? index : ''));
-  let best: InkPuzzle | null = null;
-  for (let attempt = 0; attempt < 400; attempt++) {
-    const puzzle = buildPuzzle(spec, seedRandom.fork());
-    if (puzzle) {
-      best = puzzle;
-      break;
+    if (boardIndex > 0) {
+      const ports = portRow(seed, boardIndex - 1, inks, size);
+      for (let col = 0; col < size; col++) fixed[col] = ports[col] === 1 ? GIVEN_A : ports[col] === 2 ? GIVEN_B : FIXED_EMPTY;
     }
+    bottomRow = portRow(seed, boardIndex, inks, size);
+  }
+  const spec: PuzzleSpec = { difficulty, seed, inks, size, fixed, bottomRow, allowGivens: !ribbon };
+  // two inks may touch since version 3; one ink is made exactly as before
+  const version = inks === 2 ? GENERATOR_VERSION : 2;
+  const seedRandom = new SeededRandom(mixSeed('inkflow', version, kind ?? 'one', difficulty, seed, ribbon ? index : ''));
+  let best: InkPuzzle | null = null;
+  // a small board (a ribbon's two inks especially) cannot always reach the hardest grades
+  const relaxedAfter = ribbon ? 120 : 400;
+  for (let attempt = 0; attempt < relaxedAfter + 200 && !best; attempt++) {
+    best = buildPuzzle(attempt < relaxedAfter ? spec : { ...spec, relaxed: true }, seedRandom.fork());
   }
   if (!best) throw new Error(`Inkflow: could not make a ${difficulty} puzzle for seed ${seed}`);
   if (ribbon) best.variant = kind ?? 'one';

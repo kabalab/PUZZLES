@@ -17,6 +17,7 @@ export const GAMES: readonly GameInfo[] = [
     tagline: 'Draw one flowing shape in ink.',
     icon: INKFLOW_ICON,
     storageKey: 'inkflow.save.v1',
+    dailyCount: 8,
     load: () => import('../../inkflow'),
   },
   {

@@ -28,7 +28,7 @@ import {
   type State,
 } from './rules';
 import { BLANK, LIGHT, otherColour, SHADOW, type FieldsBoard, type FieldsPuzzle } from './types';
-import { findConflicts, findWrongCells } from './validate';
+import { fieldsOf, findConflicts, findWrongCells } from './validate';
 
 const colourName = (colour: number): string => (colour === LIGHT ? 'light' : 'shadow');
 const answerOf = (colour: number): 'light' | 'shadow' => (colour === LIGHT ? 'light' : 'shadow');
@@ -58,30 +58,33 @@ function explain(puzzle: FieldsPuzzle, deduction: Deduction): string {
   const colour = deduction.colour;
   const change = deduction.change;
   const clueAt = (cell: number | undefined): string => (cell !== undefined && cell >= 0 ? `${puzzle.clues[cell]} at ${cellName(cell, size)}` : 'number');
+  const other = colourName(otherColour(colour));
   switch (change.rule) {
-    case 'done':
-      return `The ${clueAt(change.firstDetail)} already has all its cells, so the field is finished. Every cell around it must be ${colourName(colour)}, including ${where}.`;
+    case 'done': {
+      const size = change.firstDetail !== undefined && change.firstDetail >= 0 ? (puzzle.clues[change.firstDetail] as number) : 0;
+      return `A field is exactly as big as its number. The ${clueAt(change.firstDetail)} already has all ${cellsWord(size)}, so its field is finished and cannot grow: every cell touching it, including ${where}, must be the other colour, ${colourName(colour)}.`;
+    }
     case 'merge': {
       if (change.secondDetail !== undefined && change.secondDetail >= 0) {
-        return `${where} touches the field of the ${clueAt(change.firstDetail)} and the field of the ${clueAt(change.secondDetail)}. If it were ${colourName(otherColour(colour))} it would join them into one field with two numbers, so it must be ${colourName(colour)}.`;
+        return `Every field has exactly one number, so two numbered fields of the same colour may never touch. ${where} touches the field of the ${clueAt(change.firstDetail)} and the field of the ${clueAt(change.secondDetail)}; if it were ${other} it would join them into one field with two numbers. So it must be ${colourName(colour)}.`;
       }
-      return `If ${where} were ${colourName(otherColour(colour))} it would join the field of the ${clueAt(change.firstDetail)} to cells that would make it bigger than its number, so it must be ${colourName(colour)}.`;
+      return `A field may not grow past its number. If ${where} were ${other}, it would join the field of the ${clueAt(change.firstDetail)} to other ${other} cells and make it bigger than its number. So it must be ${colourName(colour)}.`;
     }
     case 'extend':
       if (change.firstDetail !== undefined && change.firstDetail >= 0) {
-        return `The field of the ${clueAt(change.firstDetail)} still needs ${cellsWord(change.secondDetail ?? 1)} and ${where} is the only open cell next to it, so it must be ${colourName(colour)}.`;
+        return `A field has to grow until it is the size of its number. The field of the ${clueAt(change.firstDetail)} still needs ${cellsWord(change.secondDetail ?? 1)}, and ${where} is the only open cell next to it, so the field must grow there: it is ${colourName(colour)}.`;
       }
-      return `This group of ${colourName(colour)} cells has no number yet, and ${where} is its only way out to one, so it must be ${colourName(colour)}.`;
+      return `Every field needs a number. This group of ${colourName(colour)} cells has none yet, and ${where} is its only way out towards one, so it must be ${colourName(colour)} too.`;
     case 'reach':
-      return `No ${colourName(otherColour(colour))} number can grow far enough to reach ${where}, so it cannot be ${colourName(otherColour(colour))}. It must be ${colourName(colour)}.`;
+      return `Every cell belongs to some numbered field. No ${other} number is big enough to stretch all the way to ${where}, so it cannot be ${other}: it must be ${colourName(colour)}.`;
     case 'count': {
       const total = change.secondDetail ?? 0;
       return change.firstDetail === colour
-        ? `All the ${colourName(colour)} numbers add up to ${total}, and only ${total} cells can still be ${colourName(colour)}. Every one of them must be, including ${where}.`
-        : `All the ${colourName(otherColour(colour))} numbers add up to ${total}, and ${total} cells are already ${colourName(otherColour(colour))}. Every other cell must be ${colourName(colour)}, including ${where}.`;
+        ? `The ${colourName(colour)} numbers add up to the number of ${colourName(colour)} cells. Here they add up to ${total}, and only ${total} cells can still be ${colourName(colour)}, so every one of them must be, including ${where}.`
+        : `The ${other} numbers add up to the number of ${other} cells. Here they add up to ${total}, and ${total} cells are already ${other}, so every other cell must be ${colourName(colour)}, including ${where}.`;
     }
     case 'cut':
-      return `The field of the ${clueAt(change.firstDetail)} still needs ${cellsWord(change.secondDetail ?? 1)} and can only get enough by going through ${where}, so it must be ${colourName(colour)}.`;
+      return `A field has to reach the size of its number. The field of the ${clueAt(change.firstDetail)} still needs ${cellsWord(change.secondDetail ?? 1)}, and every way to find that many cells passes through ${where}, so it must be ${colourName(colour)}.`;
     default:
       return `${where} must be ${colourName(colour)}.`;
   }
@@ -117,7 +120,7 @@ function probeHint(puzzle: FieldsPuzzle, board: FieldsBoard, state: State): Hint
       const failure = trial.failure as { rule: RuleName; cells: number[] };
       const correct = otherColour(option);
       return {
-        text: `Try ${cellName(cell, puzzle.n)} as ${colourName(option)} and follow what that forces: ${failReason(failure.rule)}. So it cannot be ${colourName(option)}; it must be ${colourName(correct)}.`,
+        text: `No single rule settles a cell now, so try one. Suppose ${cellName(cell, puzzle.n)} were ${colourName(option)} and follow what that forces: ${failReason(failure.rule)}. So it cannot be ${colourName(option)}; it must be ${colourName(correct)}.`,
         tone: 'info',
         targets: [cell],
         related: failure.cells.filter((failedCell) => failedCell !== cell && failedCell >= 0).slice(0, 5),
@@ -128,12 +131,32 @@ function probeHint(puzzle: FieldsPuzzle, board: FieldsBoard, state: State): Hint
   return null;
 }
 
+/** What the first broken field on the board does wrong, and the rule it breaks. */
+function conflictText(puzzle: FieldsPuzzle, board: FieldsBoard): string {
+  for (const field of fieldsOf(puzzle.n, board.cells, puzzle.clues)) {
+    const colour = colourName(field.colour);
+    if (field.clues.length > 1) {
+      const numbers = field.clues.map((cell) => `${puzzle.clues[cell]} at ${cellName(cell, puzzle.n)}`);
+      return `Every field has exactly one number, but this ${colour} field holds ${field.clues.length}: the ${numbers.join(' and the ')}. Some cell joining them must be the other colour.`;
+    }
+    if (field.clues.length === 1) {
+      const clueCell = field.clues[0] as number;
+      const need = puzzle.clues[clueCell] as number;
+      if (field.cells.length > need) return `A field is exactly as big as its number. The field of the ${need} at ${cellName(clueCell, puzzle.n)} already has ${cellsWord(field.cells.length)}, ${field.cells.length - need} too many.`;
+      if (field.closed && field.cells.length < need) return `A field is exactly as big as its number. The field of the ${need} at ${cellName(clueCell, puzzle.n)} is shut in with only ${cellsWord(field.cells.length)}, so it can never reach ${need}.`;
+    } else if (field.closed) {
+      return `Every field needs a number. These ${colour} cells are shut in by the other colour and have none, so one of them is wrong.`;
+    }
+  }
+  return 'A field on the board already breaks a rule. The highlighted cells are where; undo or clear a colour there.';
+}
+
 export function fieldsHint(puzzle: FieldsPuzzle, board: FieldsBoard): HintInfo | null {
   // 1. a wrong colour first
   const conflicts = findConflicts(puzzle, board);
   if (conflicts.length > 0) {
     return {
-      text: 'A field on the board already breaks a rule: too many cells, two numbers, or no room left to grow. The highlighted cells are where; undo or clear a colour there.',
+      text: conflictText(puzzle, board),
       tone: 'warn',
       targets: conflicts,
       related: [],
@@ -143,7 +166,7 @@ export function fieldsHint(puzzle: FieldsPuzzle, board: FieldsBoard): HintInfo |
   if (wrong.length > 0) {
     const cell = wrong[0] as number;
     return {
-      text: `The colour at ${cellName(cell, puzzle.n)} is wrong: in the solution that cell is ${colourName(puzzle.solution[cell] as number)}.`,
+      text: `The colour at ${cellName(cell, puzzle.n)} is wrong: in the solution that cell is ${colourName(puzzle.solution[cell] as number)}. Fix it before going on, or the next steps will go astray.`,
       tone: 'warn',
       targets: [cell],
       related: [],

@@ -73,6 +73,17 @@ export interface GameDefinition<TPuzzle extends PuzzleBase, TBoard> {
   sizeLabel(puzzle: TPuzzle): string;
   /** Number of cells that the board view draws (for sizing helpers). */
   cellCount(puzzle: TPuzzle): number;
+  /**
+   * Marks the game keeps up to date by itself (Inkflow's Auto-X), switched by a Playing setting.
+   * `apply` returns the board with them redrawn; it runs after every change and never becomes
+   * a step of the undo history.
+   */
+  autoMarks?: {
+    setting: string;
+    name: string;
+    description: string;
+    apply(puzzle: TPuzzle, board: TBoard, enabled: boolean): TBoard;
+  };
 }
 
 /** What a board view is allowed to do to the game in front of it. */

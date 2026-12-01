@@ -24,36 +24,43 @@ The board is an `n x n` grid. The player marks cells as **ink**, **empty** (a sm
 them blank. A puzzle is solved when the ink obeys all of these:
 
 1. **One shape.** All ink cells form a single group connected through shared sides.
-2. **Numbers count groups.** A number is printed in a cell. A numbered cell is never inked. The
-   number is how many separate groups of ink there are among its eight surrounding cells
-   (corners included). Walking around the ring of eight cells, a group is a run of consecutive
-   inked cells, and the run that wraps around the ring counts once. A 0 means no ink at all around
-   it.
+2. **Numbers list runs (Tapa rules).** A number is printed in a cell. A numbered cell is never
+   inked. Walking around its eight surrounding cells (corners included) as a circle, each digit is
+   the length of one unbroken run of inked cells. "3" is three inked cells in a row; "3 1" is a run
+   of three and, apart from it, a single cell, with empty cells between them; "8" is all eight; a
+   run that wraps past the starting point is still one run. A 0 means no ink at all around it.
 3. **No blocks.** No 2 x 2 square is entirely ink.
-4. **Given ink.** Some cells start inked and are fixed. They are there to make the solution
-   unique and are removed by the generator whenever the puzzle stays solvable without them.
+4. **Given ink.** Some cells of an ordinary puzzle may start inked and fixed. They are there only
+   when the numbers alone cannot make the solution unique, and the generator removes them whenever
+   the puzzle stays solvable without them. Ribbon boards never have them (see 4).
 
 ### Two inks (designed here)
 
-Two inks, A and B, are drawn together. Rules 2 and 3 stay the same, counting ink of either colour
-as ink. Rule 1 becomes:
+Two inks, A and B, are drawn together. Rule 3 counts ink of either colour as ink. Rule 1 becomes:
 
 - **Each ink forms one shape.** The A cells are connected and the B cells are connected.
-- **The inks never touch along a side.** An A cell and a B cell are never side neighbours. (They
-  may touch at a corner.)
-- At least one ink is given. Without a given ink the puzzle could never decide which colour is
-  which, so every solution would have a twin with the colours swapped.
+- **The inks may touch.** There is no rule against an A cell and a B cell being neighbours, so the
+  two shapes can hug and wind around each other. (Earlier versions forbade side contact; this was
+  dropped in generator version 3.)
+
+and rule 2 is read **per colour**: a number shows its digits in each ink's colour, and each
+colour's digits are the runs of that ink alone. A number that shows only one colour has none of
+the other ink around it, and a plain 0 means neither ink. Because the numbers name the colours, the
+puzzle can always tell A from B, so no given ink is needed to break the colour symmetry.
 
 Why these rules: they keep the one-colour logic intact (connectivity and the no-block rule), add a
-real interaction between the shapes (they must route around each other and cannot cross), and
-stay easy to explain in one sentence: "two shapes, two colours, never side by side."
+real interaction between the shapes (they cannot overlap, and the 2 x 2 rule counts both colours),
+and stay easy to explain in one sentence: "two shapes, two colours, each in one piece."
 
 ### A structural fact that makes everything cheap
 
 A numbered cell is empty by definition, so each number is a **constraint on a fixed ring of
-eight cells**, and "number of runs in a ring" depends only on which of the eight cells are inked.
-That is a function of 8 bits, so it is precomputed as a table of 256 entries (`RUNS[mask]`,
-`src/inkflow/engine/geometry.ts`). Every clue test is then one array lookup.
+eight cells**, and the runs in a ring depend only on which of the eight cells are inked. That is a
+function of 8 bits, so it is precomputed (`src/inkflow/engine/geometry.ts`): `RUN_CODE[mask]` is the
+number a ring shows, stored as its run lengths largest first written as digits (31 is "3 1",
+1111 is four singles), and `MASKS_BY_CODE` lists, for each number, every ring that shows it. A
+clue test is one lookup, and the clue rule narrows the ring by keeping only the masks of that
+list that still fit the cells' possibilities (per colour with two inks).
 
 ## 2. Questions the brief implies
 
@@ -64,9 +71,10 @@ That is a function of 8 bits, so it is precomputed as a table of 256 entries (`R
 1. **Grow a solution.** A random shape (two for two inks) is grown cell by cell under the rules,
    so a valid solution always exists.
 2. **Print every number.** A number goes on every empty cell, which is the most information a
-   puzzle can have.
-3. **Make it unique.** The solver counts solutions up to two. If the puzzle is not unique, given
-   inks taken from the solution are added until it is.
+   puzzle can have: its run lengths (one per ink with two inks).
+3. **Make it unique.** The solver counts solutions up to two. If an ordinary puzzle is not unique,
+   given inks taken from the solution are added until it is; a ribbon board throws the attempt
+   away instead.
 4. **Remove information.** Numbers and given inks are removed in random order. A removal is kept
    only while the puzzle stays unique **and** solvable by the techniques allowed for the tier.
 5. **Grade and accept.** The finished puzzle is graded; it is accepted only if its grade is
@@ -100,11 +108,13 @@ By the **cheapest technique set that solves the puzzle without guessing** (`grad
 A puzzle is Easy only if stage 0 solves it; Medium only if stage 1 is needed and enough; Hard if a
 probe is needed. Expert is a stage 2 puzzle that also needs at least 12 points of probe work
 (each probe is 1 point, each nested probe 3). Board size grows with difficulty too: 5, 6, 7 and 8
-cells a side. Ribbon boards are always 6 x 6; their difficulty only changes how much is given.
+cells a side. Ribbon boards are always 6 x 6 and are graded the same way. A small board cannot
+always reach the hardest grade (a two-ink ribbon board at Expert especially), so after a number of
+failed attempts the generator accepts any certified puzzle rather than none.
 
 ### 2.5 How do the rules engine and the solver share code?
 
-One set of rule objects (`rules.ts`): `block`, `adjacent`, `clue`, `link`, `pair`. Each takes the
+One set of rule objects (`rules.ts`): `block`, `clue`, `link`, `pair`. Each takes the
 domains and narrows them, reporting a contradiction when a domain empties. The grader runs them in
 stages (cheap ones first), the hint engine reads which rule made progress, and the solver runs the
 cheap ones between branches. That is why a hint can always name a real deduction: it is the same
@@ -123,7 +133,7 @@ other ink is a separate daily with its own seed.
 Two separate things, as in Kings:
 
 - **Conflicts** are always shown: a broken rule among the marks on the board (a 2x2 block, two
-  inks touching, a number that is already over its count).
+  inks touching, a number that no arrangement of its still-open cells can satisfy any more).
 - **Wrong cells** (a mark that disagrees with the unique solution) are shown only when the player
   turns on "Warn wrong moves", and that counts as using help.
 
@@ -131,11 +141,16 @@ Two separate things, as in Kings:
 
 `hints.ts`, in this order:
 
-1. If something is wrong or in conflict, say so first (tone "warn") and point at it.
+1. If something is wrong, say so first (tone "warn"), most serious first: a 2x2 block, two inks
+   touching, a number that can no longer be satisfied, then a mark that disagrees with the
+   solution. The text names the problem and the rule it breaks.
 2. Otherwise the simplest rule that makes progress: no-block, then adjacency, then a single clue,
-   then connectivity, then a pair of clues. The text names the clue or cells and the rule.
-3. Otherwise a "what if" probe, explained as "if this cell were ink, then ... which breaks
-   the number at ...".
+   then connectivity, then a pair of clues. The text first states the rule in general ("a number
+   lists the runs of ink around it...") and then applies it: what the number asks for, what is
+   already around it, and how many arrangements are left, so the player learns the technique,
+   not just the move.
+3. Otherwise a "what if" probe, explained as "no single rule settles a cell now, so try one:
+   if this cell were ink, then ... which breaks the number at ...".
 4. Otherwise a generic fallback that points at a cell that is certain.
 
 Every hint carries the cell and value it recommends (`answer`), and the tests check that against
@@ -146,11 +161,18 @@ then fills one correct cell and locks it. Using either one means the puzzle is r
 The optional **assist** ("Mark empty cells") fills in the dots for cells that the no-block and
 single-clue rules have already ruled out, inside the same stroke so Undo takes it back with it.
 
+**Auto-X** ("Auto-X finished numbers", in Playing settings) is lighter and works like Kings' Auto-X:
+whenever a number's ring already shows exactly its runs, the blank cells around it are crossed out
+with a separate value (`AUTO_MARK`). The crosses are redrawn from scratch after every change
+(`withAutoMarks`), so taking ink away takes its crosses with it, a 0 crosses its ring at once, and
+the redraw is never a step of the undo history. Player-made dots are never touched.
+
 ## 3. The modes
 
 - **Puzzle.** Pick one ink or two, pick a difficulty, press Play. Levels are endless: each win
   moves to the next level of that ink and difficulty. A level in hand is saved and restored.
-- **Daily.** Four puzzles a day (Easy, Medium, Hard, Expert) for each ink. Each has its own saved
+- **Daily.** Eight puzzles a day: four (Easy, Medium, Hard, Expert) for one ink and four for two
+  inks, all on one screen. The day, and the streak, count once all eight are solved. Each has its own saved
   board, undo history is not kept, and the stopwatch is saved, so closing the browser mid-puzzle
   loses nothing. A solved daily reopens read-only with its time. Solving a daily does not touch
   the level statistics.
@@ -167,24 +189,36 @@ columns, so the shape visibly continues. Which cells of that shared row are inke
 the ribbon seed and `k` (`ribbon.ts`, `portRow`):
 
 - one ink: a run of one or two inked cells at a random place;
-- two inks: one cell of each ink, ink A on one side of the row and ink B on the other with a gap
-  between, so the two shapes never need to cross. Which side A is on is fixed for the whole ribbon.
+- two inks: a run of one or two cells of each ink, anywhere along the row with at least one empty
+  column between the two inks (two single cells side by side could only both reach the board through
+  the cells beside them, which would make a block). Ink A stays on the same side of ink B for the
+  whole ribbon, because two shapes that each run from the top of a board to its bottom cannot swap
+  sides. Within that the strands can wander across the whole width from board to board.
 
-The shared row is given (fixed) in both boards, and its other cells are fixed empty. Because a
-board's top and bottom rows depend only on `(seed, k)`, **any board can be generated on its own**,
-without generating the ones before it. That is what makes a ribbon scrollable to any depth and
-rebuildable from a seed.
+On board `k+1` that row is the **only** fixed part: its inked cells are given and its other cells
+are fixed empty, and nothing else on the board is given. On board `k` the same row is not given
+at all: it is a constraint on the solution the generator grows (the shape must end there), and the
+row carries no numbers, because on screen it is drawn once, shared with the board below, and a
+number there would seem to count cells of the other board. Because a board's top and bottom rows
+depend only on `(seed, k)`, **any board can be generated on its own**, without generating the ones
+before it. That is what makes a ribbon scrollable to any depth and rebuildable from a seed.
 
-**Saving.** A ribbon is stored as `{ seed, difficulty, current, boards }`: the seed, the index of the
-board being played, and per board the player's cells, whether help was used and the time. Board
-`k`'s puzzle is never stored; it is rebuilt from `(seed, k)` when the board is shown. Loading
-checks that every board before `current` is marked solved, and drops the ribbon if not.
-Ribbons of the two inks are separate. Statistics for ribbons are kept apart from level statistics.
+**Saving.** A ribbon is stored as `{ v, seed, difficulty, current, boards }`: the puzzle format, the
+seed, the index of the board being played, and per board the player's cells, whether help was used
+and the time. Board `k`'s puzzle is never stored; it is rebuilt from `(seed, k)` when the board is
+shown, which is why a ribbon of an older puzzle format (a different rule set) is dropped on load.
+Loading also checks that every board before `current` is marked solved, and drops the ribbon if
+not. Ribbons of the two inks are separate. Statistics for ribbons are kept apart from level
+statistics.
 
-**Screen.** `ui/ribbon/ribbonScreen.ts` keeps only the boards near the viewport in the page and gives the
-rest empty space of the right height, so a ribbon of thousands of boards scrolls smoothly. The
-board being played is always the last. When it is solved, the next board is made at once and the
-view eases down to it. A bar between two boards shows the ink that flows from one to the next.
+**Screen.** `ui/ribbon/ribbonScreen.ts` draws the boards as one seamless strip: each board overlaps
+the next by one row, and the upper board draws the shared row, so the ink runs straight on. Below
+the board being played the next board is already shown as a preview: its top row follows the
+player's ink live, and its numbers are shown as empty circles until the current board is solved.
+Only the boards near the viewport are in the page (the rest is empty space of the right height),
+so a ribbon of thousands of boards scrolls smoothly. There is no clock on screen; the time is still
+kept per board for the statistics. The start page shows the two inks as cards, the difficulty,
+the ribbon statistics and a card to continue the ribbon in progress.
 
 ## 5. Interface notes
 
@@ -196,6 +230,11 @@ view eases down to it. A bar between two boards shows the ink that flows from on
 - Four ink palettes (Ocean, Violet, Forest, Graphite), each tuned for the dark and light themes.
   The palette colours the board, the ribbon links and the drawings alike.
 - Keyboard: arrows move, Enter or Space cycles, Backspace clears.
+- A number with several runs shows its digits side by side ("3 1"); with two inks each digit is
+  in its ink's colour.
+- A hands-on **tutorial** (`ui/tutorial.ts`) opens by itself on the first visit and is always on
+  Home. Each step is a tiny board made for one rule (one shape, a run, "3 1", no blocks, two inks,
+  Auto-X), checks when the player has done what it asks, and has Back, Next and Skip.
 - Settings follow the same layout as every game on the site (see `src/common/ui/settingsLayout.ts`):
   Appearance, Ink colours, Hints, Playing, Help, Data.
 
@@ -207,7 +246,7 @@ view eases down to it. A bar between two boards shows the ink that flows from on
 | `src/inkflow/gameDefinition.ts` | the game described to the shared kit (`GameDefinition`) |
 | `src/inkflow/saveData.ts` | saved ribbons, ribbon stats, gallery |
 | `src/inkflow/ui/ribbon/` | the ribbon controller (state, saves) and screen (virtual scroll) |
-| `src/inkflow/ui/` | board view, palettes, drawings, gallery, the game's settings and Home entries |
+| `src/inkflow/ui/` | board view, palettes, drawings, gallery, tutorial, the game's settings and Home entries |
 | `src/common/gameKit/` | the engine-independent parts every new game shares: session, store, worker pool, screens |
 
 ## 7. Measured results
@@ -216,21 +255,28 @@ Generation runs in a Web Worker (with a main-thread fallback), and one puzzle pe
 difficulty is prefetched in the background. Measured with a timing script (since removed) on the
 development machine:
 
-| Difficulty | Board | Typical generation |
-| --- | --- | --- |
-| Easy | 5 x 5 | under 10 ms |
-| Medium | 6 x 6 | 7 to 35 ms |
-| Hard | 7 x 7 | 15 to 50 ms |
-| Expert | 8 x 8 | 20 to 90 ms |
+Median and slowest of 12 seeds each:
 
-The unit tests (`tests/inkflow/`, 40 tests) cover: the 256-entry run table; every rule against a
-brute-force check; propagation soundness (it never removes a value that appears in a solution);
-generation of certified puzzles at every difficulty for both inks (unique, graded at the requested
-tier); determinism of seeds; ribbon boards linking at their shared rows; validation; hint answers
-matching the solution; reveal; assist; the shared kit store (levels, undo of a stroke, saving and
-restoring, daily boards and times, hints counting against "no hints", deleting data); saved-data
-parsing against garbage; and the ribbon controller (progress, saving, rebuilding from the save,
-hints, separate ribbons).
+| Difficulty | Board | One ink | Two inks | Ribbon board, one ink | Ribbon board, two inks |
+| --- | --- | --- | --- | --- | --- |
+| Easy | 5 x 5 | 1 ms (6) | 1 ms (2) | 1 ms (11) | 1 ms (3) |
+| Medium | 6 x 6 | 3 ms (9) | 11 ms (25) | 3 ms (15) | 15 ms (70) |
+| Hard | 7 x 7 | 6 ms (12) | 9 ms (16) | 4 ms (15) | 15 ms (116) |
+| Expert | 8 x 8 | 19 ms (42) | 23 ms (72) | 7 ms (21) | 115 ms (177) |
+
+The unit tests (`tests/inkflow/`, 52 tests) cover: the run table against a slow count on all 256
+rings, and which numbers a ring can show; every rule (one shape, "3 1", blocks, two inks and their
+per-colour numbers) on hand-made boards; the solver against brute force on small one- and two-ink
+boards, and every propagation rule keeping every value some brute-force solution uses; generation
+of certified puzzles at every difficulty for both inks (unique, graded at the requested tier,
+numbers matching the solution per ink); determinism of seeds; ribbon boards (only the top row
+fixed, the bottom row equal to the agreed link and free of numbers, every tier for both inks);
+validation, including the old format being refused; hint answers matching the solution and
+warnings coming first; reveal; assist; Auto-X; the shared kit store (levels, undo of a stroke,
+saving and restoring, daily boards and times, hints counting against "no hints", the clock carrying
+on to the next level, daily streaks, Auto-X redrawn without undo steps, the tutorial flag, deleting
+data); saved-data parsing against garbage; and the ribbon controller (progress, saving, rebuilding
+from the save, hints, separate ribbons).
 
 A browser test (no longer kept in the repository) drove a phone-sized page with real touch: tapping
 and dragging cells, undo and redo, hints, solving, the completion card, dailies and their saved

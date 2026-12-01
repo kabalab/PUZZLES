@@ -14,7 +14,7 @@ export type DailyDifficulty = (typeof DAILY_DIFFICULTIES)[number];
 /** Current generator version of each game (part of every daily and ribbon seed). */
 export const GENERATOR_VERSION: Record<string, number> = {
   kings: 1,
-  inkflow: 1,
+  inkflow: 2,
   fields: 1,
   loopyriver: 1,
 };
@@ -67,8 +67,7 @@ export interface DailyEntry {
 }
 
 /** Read-only peek into a game's save, for the hub (so it need not load the game's code). */
-export function peekDailyProgress(storageKey: string, date: string = dateKey()): { done: number; playing: number; total: number } {
-  const total = DAILY_DIFFICULTIES.length;
+export function peekDailyProgress(storageKey: string, date: string = dateKey(), total: number = DAILY_DIFFICULTIES.length): { done: number; playing: number; total: number } {
   try {
     const savedText = localStorage.getItem(storageKey);
     if (!savedText) return { done: 0, playing: 0, total };
@@ -77,8 +76,6 @@ export function peekDailyProgress(storageKey: string, date: string = dateKey()):
     let playing = 0;
     for (const entry of Object.values(saveDocument.dailies ?? {})) {
       if (!entry || entry.date !== date) continue;
-      // each difficulty counts once, so a game with variants does not double-count
-      if (entry.variant) continue;
       if (entry.status === 'done') done++;
       else if (entry.status === 'playing') playing++;
     }

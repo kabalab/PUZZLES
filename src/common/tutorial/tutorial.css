@@ -1,0 +1,147 @@
+/* ------------------------------------------------------------------ tutorial */
+
+.tutorial .topbar .title {
+  flex: 1;
+  min-width: 0;
+}
+.tutorial-skip {
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-dim);
+}
+.tutorial-skip:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.tutorial-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 4px 20px 12px;
+}
+.tutorial.text-only .tutorial-main {
+  justify-content: center;
+}
+
+.tutorial-dots {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+.tutorial-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  transition:
+    background 0.2s,
+    width 0.2s var(--ease);
+}
+.tutorial-dots span.past {
+  background: var(--text-dim);
+}
+.tutorial-dots span.on {
+  width: 20px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.tutorial-board {
+  position: relative;
+  flex: 1;
+  min-height: 140px;
+  width: 100%;
+  display: grid;
+  place-items: center;
+}
+/* the board is sized from this box, so its own size must not feed back into it */
+.tutorial-board > * {
+  position: absolute;
+}
+
+.tutorial-card {
+  flex: none;
+  width: 100%;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.tutorial-card h2 {
+  margin: 0 0 6px;
+  font-size: 19px;
+  font-weight: 750;
+}
+.tutorial-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.tutorial-task {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.tutorial-task-icon .icon {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+.tutorial-task.done {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.tutorial-nav {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 10px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 20px calc(var(--safe-bottom) + 16px);
+}
+.tutorial-nav .btn-primary {
+  height: 52px;
+  font-size: 18px;
+}
+.tutorial-nav .btn-quiet:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.tutorial-nav .btn-primary.ready {
+  animation: tutorial-ready 1.4s var(--ease) infinite;
+}
+@keyframes tutorial-ready {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.025);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-nav .btn-primary.ready {
+    animation: none;
+  }
+}

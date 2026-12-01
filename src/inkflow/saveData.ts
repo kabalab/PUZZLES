@@ -5,14 +5,14 @@
  */
 import { isDifficulty, type Difficulty } from '../common/gameKit/gameDefinition';
 import { isIntegerInRange, isPlainObject } from '../common/utils/storage';
-import { BLANK, DOT, RIBBON_SIZE } from './engine/types';
+import { AUTO_MARK, BLANK, PUZZLE_FORMAT, RIBBON_SIZE } from './engine/types';
 
 export const GALLERY_LIMIT = 120;
 
 const RIBBON_BOARD_CELL_COUNT = RIBBON_SIZE * RIBBON_SIZE;
 
 export interface RibbonBoardSave {
-  /** The player's cells: BLANK / ink / DOT per cell. */
+  /** The player's cells: BLANK / ink / DOT / AUTO_MARK per cell. */
   cells: number[];
   solved: boolean;
   usedHelp: boolean;
@@ -20,6 +20,8 @@ export interface RibbonBoardSave {
 }
 
 export interface RibbonSave {
+  /** The puzzle format its boards were made with; a ribbon of an older format cannot be rebuilt. */
+  v: typeof PUZZLE_FORMAT;
   seed: number;
   difficulty: Difficulty;
   /** Index of the board being played (every board before it is solved). */
@@ -67,7 +69,7 @@ export const defaultExtra = (): InkExtra => ({
 });
 
 function parseRibbon(raw: unknown): RibbonSave | null {
-  if (!isPlainObject(raw)) return null;
+  if (!isPlainObject(raw) || raw.v !== PUZZLE_FORMAT) return null;
   if (!isIntegerInRange(raw.seed, 0, 0xffffffff) || !isDifficulty(raw.difficulty) || !isIntegerInRange(raw.current, 0, 1_000_000)) return null;
   const boards: Record<string, RibbonBoardSave> = {};
   if (isPlainObject(raw.boards)) {
@@ -75,7 +77,7 @@ function parseRibbon(raw: unknown): RibbonSave | null {
       const index = Number(key);
       if (!Number.isInteger(index) || index < 0 || index > raw.current || !isPlainObject(value)) continue;
       const cells = value.cells;
-      if (!Array.isArray(cells) || cells.length !== RIBBON_BOARD_CELL_COUNT || !cells.every((value) => isIntegerInRange(value, BLANK, DOT))) continue;
+      if (!Array.isArray(cells) || cells.length !== RIBBON_BOARD_CELL_COUNT || !cells.every((value) => isIntegerInRange(value, BLANK, AUTO_MARK))) continue;
       boards[key] = {
         cells: cells as number[],
         solved: value.solved === true,
@@ -87,6 +89,7 @@ function parseRibbon(raw: unknown): RibbonSave | null {
   // every board before the current one must be solved, or the ribbon cannot be trusted
   for (let index = 0; index < raw.current; index++) if (!boards[String(index)]?.solved) return null;
   return {
+    v: PUZZLE_FORMAT,
     seed: raw.seed,
     difficulty: raw.difficulty,
     current: raw.current,
