@@ -1,0 +1,78 @@
+/* Atoms: bridges board */
+
+.at-frame {
+  background: var(--surface-2);
+}
+.at-board {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  --at-atom: #6eb6ff;
+  --at-atom-ink: #0b1c2e;
+  --at-bridge: #9ad0ff;
+  --at-bridge-hi: #e6f4ff;
+}
+.at-dot {
+  fill: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+.at-bridge {
+  stroke: var(--at-bridge);
+  stroke-width: 0.1;
+  stroke-linecap: round;
+  fill: none;
+}
+.at-board.solved .at-bridge {
+  stroke: var(--at-bridge-hi);
+}
+.at-bridge.conflict {
+  stroke: var(--danger, #e35d6a);
+}
+.at-bridge.target {
+  stroke: var(--accent);
+  stroke-width: 0.14;
+}
+.at-bridge.dim {
+  opacity: 0.25;
+}
+.at-atom-disk {
+  fill: var(--at-atom);
+  stroke: color-mix(in srgb, var(--at-atom-ink) 25%, transparent);
+  stroke-width: 0.03;
+}
+.at-atom.full .at-atom-disk {
+  filter: brightness(1.08);
+}
+.at-atom.conflict .at-atom-disk {
+  stroke: var(--danger, #e35d6a);
+  stroke-width: 0.06;
+}
+.at-atom.target .at-atom-disk {
+  stroke: var(--accent);
+  stroke-width: 0.07;
+}
+.at-atom.dim {
+  opacity: 0.3;
+}
+.at-atom-label {
+  fill: var(--at-atom-ink);
+  font-size: 0.34px;
+  font-weight: 800;
+  pointer-events: none;
+  font-family: inherit;
+}
+.at-hit {
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.badge-atoms {
+  width: 150px;
+  margin: 0 auto;
+}
+.badge-atoms svg {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 18%, transparent);
+}

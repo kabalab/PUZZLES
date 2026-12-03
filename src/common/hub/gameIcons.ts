@@ -25,3 +25,20 @@ export const FIELDS_ICON = wrap(
 export const LOOPY_ICON = wrap(
   '<path d="M12 12h14v8h10v14H22v-8H12z" stroke-width="4.2"/><circle cx="12" cy="12" r="2" fill="currentColor"/>',
 );
+
+/** Mambo: a two-colour checker. */
+export const MAMBO_ICON = wrap(
+  '<rect x="7" y="7" width="34" height="34" rx="6" stroke-opacity=".35"/>' +
+    '<rect x="11" y="11" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".55" stroke="none"/>' +
+    '<rect x="26" y="11" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".2" stroke="none"/>' +
+    '<rect x="11" y="26" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".2" stroke="none"/>' +
+    '<rect x="26" y="26" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".55" stroke="none"/>',
+);
+
+/** Atoms: islands joined by bridges. */
+export const ATOMS_ICON = wrap(
+  '<circle cx="14" cy="16" r="5.5" fill="currentColor" fill-opacity=".35"/>' +
+    '<circle cx="34" cy="16" r="5.5" fill="currentColor" fill-opacity=".35"/>' +
+    '<circle cx="24" cy="34" r="5.5" fill="currentColor" fill-opacity=".35"/>' +
+    '<path d="M19.5 16h9M16.5 20.5 21.5 30M31.5 20.5 26.5 30" stroke-width="2.4"/>',
+);

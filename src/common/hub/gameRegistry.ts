@@ -1,4 +1,4 @@
-import { FIELDS_ICON, INKFLOW_ICON, KINGS_ICON, LOOPY_ICON } from './gameIcons';
+import { ATOMS_ICON, FIELDS_ICON, INKFLOW_ICON, KINGS_ICON, LOOPY_ICON, MAMBO_ICON } from './gameIcons';
 import type { GameInfo } from './gameModule';
 
 /** Every game on the site. Each is code-split: it downloads only when opened. */
@@ -35,6 +35,22 @@ export const GAMES: readonly GameInfo[] = [
     icon: LOOPY_ICON,
     storageKey: 'loopy.save.v1',
     load: () => import('../../loopyRiver'),
+  },
+  {
+    id: 'mambo',
+    name: 'Mambo',
+    tagline: 'Fill the grid with two colours. Balance, never three in a row.',
+    icon: MAMBO_ICON,
+    storageKey: 'mambo.save.v1',
+    load: () => import('../../mambo'),
+  },
+  {
+    id: 'atoms',
+    name: 'Atoms',
+    tagline: 'Link atoms with bridges into one network.',
+    icon: ATOMS_ICON,
+    storageKey: 'atoms.save.v1',
+    load: () => import('../../atoms'),
   },
 ];
 

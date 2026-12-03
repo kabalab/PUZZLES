@@ -17,6 +17,8 @@ export const GENERATOR_VERSION: Record<string, number> = {
   inkflow: 2,
   fields: 1,
   loopyriver: 1,
+  mambo: 1,
+  atoms: 1,
 };
 
 const padTwoDigits = (value: number): string => String(value).padStart(2, '0');

@@ -9,6 +9,8 @@ there is no puzzle database, no server, no account and no tracking.
 | **Fields** | Colour every cell light or shadow so each field (a group of same-coloured cells) has exactly one number, equal to its size | Hints that explain the rule; four colour palettes; four sizes from 5x5 to 9x9 |
 | **Loopy River** | Draw one closed loop that passes through every open cell, around walls and blocked cells | Hints that explain the rule; four river palettes; sizes from 5x5 to 10x10 |
 | **Inkflow** | Ink some cells so the ink forms one flowing shape, with no 2x2 block, and every number lists the runs of ink around it (Tapa rules: "3 1" is a run of three and a single cell) | One ink or two (with two, each number shows its runs per colour); optional Auto-X; **Ribbon** is an endless, seamless strip of boards with the next one previewed; a gallery of your drawings |
+| **Mambo** | Fill an even grid with two colours: half of each per row and column, no three in a line, unique rows and columns (Takuzu) | Four colour-pair palettes; sizes 6×6 to 12×12 |
+| **Atoms** | Link numbered atoms with one or two bridges into a single network; bridges never cross (Hashi) | Four atom palettes; lattice dots; sizes 6×6 to 12×12 |
 
 Every game has the same things:
 
@@ -74,6 +76,8 @@ thread), `gameDefinition.ts` or Kings' `state/`, `index.ts` (the `mount` entry t
 | `src/inkflow/` | Inkflow: engine, UI (including the ribbon and the gallery), save data |
 | `src/fields/` | Fields: engine, UI |
 | `src/loopyRiver/` | Loopy River: engine, UI |
+| `src/mambo/` | Mambo: engine, UI |
+| `src/atoms/` | Atoms: engine, UI |
 | `tests/` | Vitest suites, one folder per game plus `tests/common` |
 | `scripts/sync-pages.mjs` | Copies the build into the repository root for GitHub Pages |
 | `index.html`, `assets/`, `glyphs/`, … | **Generated** site, committed so GitHub Pages can serve the repository root |
@@ -106,5 +110,5 @@ Any other static host works too: serve the contents of `dist/` after `npm run bu
 ## Saved data
 
 Everything is stored in the browser (localStorage) for that address, one document per game
-(`kings.save.v1`, `inkflow.save.v1`, `fields.save.v1`, `loopy.save.v1`) plus the theme (`puzzles.theme`). Browsers may clear site data
+(`kings.save.v1`, `inkflow.save.v1`, `fields.save.v1`, `loopy.save.v1`, `mambo.save.v1`, `atoms.save.v1`) plus the theme (`puzzles.theme`). Browsers may clear site data
 after a long time unused, so do not treat one browser profile as the only copy of long-term progress.

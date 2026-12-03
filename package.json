@@ -2,7 +2,7 @@
   "name": "puzzles",
   "version": "1.0.0",
   "private": true,
-  "description": "Puzzles: an offline site of daily and endless logic puzzles (Kings, Inkflow, Fields, Loopy River), generated in the browser.",
+  "description": "Puzzles: an offline site of daily and endless logic puzzles (Kings, Inkflow, Fields, Loopy River, Mambo, Atoms), generated in the browser.",
   "type": "module",
   "scripts": {
     "dev": "vite",
