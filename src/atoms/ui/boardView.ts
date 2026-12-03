@@ -39,6 +39,8 @@ export function createAtomsBoardView(host: BoardHost<AtomsPuzzle, AtomsBoard>): 
   let current: BoardRender<AtomsPuzzle, AtomsBoard> | null = null;
   let focusCorridor = 0;
   let pointerAtom: number | null = null;
+  let previousBridges: number[] = [];
+  let previousFull = new Set<number>();
 
   const buildKey = (puzzle: AtomsPuzzle, dots: boolean): string =>
     `${puzzle.seed}|${puzzle.n}|${puzzle.atoms.map((a) => `${a.cell}:${a.need}`).join(',')}|${dots}`;
@@ -47,6 +49,8 @@ export function createAtomsBoardView(host: BoardHost<AtomsPuzzle, AtomsBoard>): 
 
   function build(puzzle: AtomsPuzzle, dots: boolean): void {
     size = puzzle.n;
+    previousBridges = [];
+    previousFull = new Set();
     svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
     layers.grid.replaceChildren();
     layers.hit.replaceChildren();
@@ -85,6 +89,7 @@ export function createAtomsBoardView(host: BoardHost<AtomsPuzzle, AtomsBoard>): 
     const hintOn = !!render.hint;
     const flash = new Set(render.revealedCells);
 
+    const nextFull = new Set<number>();
     layers.bridges.replaceChildren();
     puzzle.corridors.forEach((corridor, index) => {
       const value = board.bridges[index] as number;
@@ -92,24 +97,29 @@ export function createAtomsBoardView(host: BoardHost<AtomsPuzzle, AtomsBoard>): 
       const [ax, ay] = centre(puzzle.atoms[corridor.a]!.cell);
       const [bx, by] = centre(puzzle.atoms[corridor.b]!.cell);
       const id = atomOffset + index;
+      const prev = previousBridges[index] ?? 0;
       const classes = ['at-bridge'];
+      if (prev < value) classes.push(prev === 0 ? 'at-bridge-draw' : 'at-bridge-grow');
       if (bad.has(id) || wrong.has(id)) classes.push('conflict');
       if (targets.has(id)) classes.push('target');
       else if (related.has(id)) classes.push('related');
       if (hintOn && !targets.has(id) && !related.has(id)) classes.push('dim');
       if (flash.has(id)) classes.push('reveal-flash');
+      const length = Math.hypot(bx - ax, by - ay) || 1;
+      const addLine = (x1: number, y1: number, x2: number, y2: number): void => {
+        const line = svgNode('line', { x1, y1, x2, y2 }, classes.join(' '));
+        line.style.setProperty('--at-len', String(length));
+        layers.bridges.append(line);
+      };
       if (value === 1) {
-        layers.bridges.append(svgNode('line', { x1: ax, y1: ay, x2: bx, y2: by }, classes.join(' ')));
+        addLine(ax, ay, bx, by);
       } else {
         const dx = bx - ax;
         const dy = by - ay;
-        const len = Math.hypot(dx, dy) || 1;
-        const ox = (-dy / len) * 0.08;
-        const oy = (dx / len) * 0.08;
-        layers.bridges.append(
-          svgNode('line', { x1: ax + ox, y1: ay + oy, x2: bx + ox, y2: by + oy }, classes.join(' ')),
-          svgNode('line', { x1: ax - ox, y1: ay - oy, x2: bx - ox, y2: by - oy }, classes.join(' ')),
-        );
+        const ox = (-dy / length) * 0.08;
+        const oy = (dx / length) * 0.08;
+        addLine(ax + ox, ay + oy, bx + ox, by + oy);
+        addLine(ax - ox, ay - oy, bx - ox, by - oy);
       }
     });
 
@@ -117,19 +127,26 @@ export function createAtomsBoardView(host: BoardHost<AtomsPuzzle, AtomsBoard>): 
     puzzle.atoms.forEach((atom, index) => {
       const [x, y] = centre(atom.cell);
       const degree = degreeOf(puzzle, board.bridges, index);
+      const full = degree === atom.need;
+      if (full) nextFull.add(index);
       const classes = ['at-atom'];
-      if (degree === atom.need) classes.push('full');
+      if (full) classes.push('full');
+      if (full && !previousFull.has(index)) classes.push('at-atom-pop');
+      if (degree > atom.need) classes.push('over');
       if (bad.has(index)) classes.push('conflict');
       if (targets.has(index)) classes.push('target');
       else if (related.has(index)) classes.push('related');
       if (hintOn && !targets.has(index) && !related.has(index)) classes.push('dim');
       const group = svgNode('g', {}, classes.join(' '));
+      if (full) group.append(svgNode('circle', { cx: x, cy: y, r: 0.4 }, 'at-atom-ring'));
       group.append(svgNode('circle', { cx: x, cy: y, r: 0.32, 'data-a': index }, 'at-atom-disk'));
       const label = svgNode('text', { x, y: y + 0.08, 'text-anchor': 'middle' }, 'at-atom-label');
       label.textContent = String(atom.need);
       group.append(label);
       layers.atoms.append(group);
     });
+    previousBridges = board.bridges.slice();
+    previousFull = nextFull;
   }
 
   function setBridge(corridor: number, value: number): void {

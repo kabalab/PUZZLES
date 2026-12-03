@@ -22,33 +22,41 @@
 .ink-cell.has-clue {
   background-color: var(--surface);
 }
-.ink-cell .blob {
-  display: none;
+/* Ink is one SVG stroke layer (round caps) so joins stay smooth at T and + junctions. */
+.ink-board .ink-layer {
   position: absolute;
-  z-index: 1;
-  background: var(--ink-a);
+  inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  transition:
-    inset 0.14s ease,
-    border-radius 0.14s ease,
-    background 0.2s ease;
+  z-index: 1;
+  overflow: visible;
+}
+.ink-board .ink-stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 0.74;
   animation: ink-in 0.16s ease both;
 }
-.ink-cell.ink-a .blob {
-  display: block;
-  background: var(--ink-a);
+.ink-board .ink-stroke-a {
+  stroke: var(--ink-a);
 }
-.ink-cell.ink-b .blob {
-  display: block;
-  background: var(--ink-b);
+.ink-board .ink-stroke-b {
+  stroke: var(--ink-b);
 }
-.ink-cell.given .blob::after {
-  content: '';
+.ink-cell .given-mark {
+  display: none;
   position: absolute;
+  z-index: 2;
   inset: 34%;
   border-radius: 50%;
   background: var(--bg);
   opacity: 0.8;
+  pointer-events: none;
+}
+.ink-cell.given .given-mark {
+  display: block;
 }
 .ink-cell .clue-num {
   position: relative;
@@ -135,8 +143,10 @@
   display: block;
   opacity: 0.35;
 }
-.ink-board.solved .ink-cell .blob {
+.ink-board.solved .ink-stroke {
   animation: ink-solved 0.7s var(--ease) both;
+  transform-origin: center;
+  transform-box: fill-box;
 }
 @keyframes ink-in {
   from {

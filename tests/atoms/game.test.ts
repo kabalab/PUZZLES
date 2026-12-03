@@ -3,6 +3,7 @@ import { DIFFICULTIES } from '../../src/common/gameKit/gameDefinition';
 import { GameStore, type PuzzleSource } from '../../src/common/gameKit/gameStore';
 import { createMemoryStorage } from '../../src/common/utils/storage';
 import { generateAtomsPuzzle } from '../../src/atoms/engine/generator';
+import { cellCol, cellRow } from '../../src/atoms/engine/geometry';
 import { solvePuzzle } from '../../src/atoms/engine/solver';
 import { SIZES, type AtomsPuzzle } from '../../src/atoms/engine/types';
 import { isSolved, satisfiesRules } from '../../src/atoms/engine/validate';
@@ -23,6 +24,10 @@ describe('Atoms generation', () => {
         expect(result.gaveUp).toBe(false);
         expect(result.solutions.length).toBe(1);
         expect(result.solutions[0]).toEqual(puzzle.solution);
+        const rows = new Set(puzzle.atoms.map((atom) => cellRow(atom.cell, puzzle.n)));
+        const cols = new Set(puzzle.atoms.map((atom) => cellCol(atom.cell, puzzle.n)));
+        expect(rows.size).toBeGreaterThanOrEqual(3);
+        expect(cols.size).toBeGreaterThanOrEqual(3);
       }
     }, 120_000);
   }

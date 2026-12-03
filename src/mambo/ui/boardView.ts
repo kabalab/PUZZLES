@@ -52,14 +52,62 @@ export function createMamboBoardView(host: BoardHost<MamboPuzzle, MamboBoard>): 
     const flashing = new Set(render.revealedCells);
     boardElement.classList.toggle('solved', render.solved);
 
+    const half = size / 2;
+    const lineSettled = (indices: number[]): boolean => {
+      const values = indices.map((i) => board.cells[i] as number);
+      if (values.some((value) => value !== COLOUR_A && value !== COLOUR_B)) return false;
+      let countA = 0;
+      let countB = 0;
+      for (const value of values) {
+        if (value === COLOUR_A) countA++;
+        else countB++;
+      }
+      if (countA !== half || countB !== half) return false;
+      for (let i = 0; i < values.length - 2; i++) {
+        if (values[i] === values[i + 1] && values[i] === values[i + 2]) return false;
+      }
+      return true;
+    };
+    const settledRows = new Set<number>();
+    const settledCols = new Set<number>();
+    const rowKeys = new Map<string, number>();
+    const colKeys = new Map<string, number>();
+    for (let r = 0; r < size; r++) {
+      const indices = Array.from({ length: size }, (_, c) => r * size + c);
+      if (!lineSettled(indices)) continue;
+      const key = indices.map((i) => board.cells[i]).join('');
+      const prior = rowKeys.get(key);
+      if (prior !== undefined) {
+        settledRows.delete(prior);
+        continue;
+      }
+      rowKeys.set(key, r);
+      settledRows.add(r);
+    }
+    for (let c = 0; c < size; c++) {
+      const indices = Array.from({ length: size }, (_, r) => r * size + c);
+      if (!lineSettled(indices)) continue;
+      const key = indices.map((i) => board.cells[i]).join('');
+      const prior = colKeys.get(key);
+      if (prior !== undefined) {
+        settledCols.delete(prior);
+        continue;
+      }
+      colKeys.set(key, c);
+      settledCols.add(c);
+    }
+
     for (let cell = 0; cell < size * size; cell++) {
       const element = cellElements[cell] as HTMLElement;
       const value = board.cells[cell] as number;
       const locked = isLocked(puzzle, cell);
+      const row = Math.floor(cell / size);
+      const col = cell % size;
       const classes = ['cell', 'mb-cell'];
       if (value === COLOUR_A) classes.push('mb-a');
       else if (value === COLOUR_B) classes.push('mb-b');
       if (locked) classes.push('given');
+      if (settledRows.has(row) || settledCols.has(col)) classes.push('line-done');
       if (badCells.has(cell)) classes.push('conflict');
       if (hintOn && !focus.has(cell)) classes.push('dim');
       if (targets.has(cell)) classes.push('target');

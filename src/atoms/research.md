@@ -34,4 +34,4 @@ Atoms sit on an n×n lattice. Empty cells are open space.
 
 ## 5. Generation
 
-Place atoms → non-crossing spanning tree (+ optional extras) → numbers from degrees → certify uniqueness with DFS → grade by probe depth.
+Place atoms → non-crossing spanning tree (+ optional extras) → numbers from degrees → certify uniqueness with DFS → grade by probe depth. Generator version 3: layouts must span at least 3 rows and 3 columns (no vertical/horizontal line puzzles); hard/expert use a 2D lattice fallback.

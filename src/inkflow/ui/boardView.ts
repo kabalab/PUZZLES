@@ -12,7 +12,7 @@ export const SETTING_FLOW = 'flow';
 
 interface CellElements {
   element: HTMLElement;
-  blob: HTMLElement;
+  givenMark: HTMLElement;
   clueLabel: HTMLElement;
   dot: HTMLElement;
   cross: HTMLElement;
@@ -61,9 +61,38 @@ export interface InkBoardOptions {
   hideClues?: () => boolean;
 }
 
+/** Round-capped strokes for one ink colour — same language as the gallery drawings. */
+function inkPathData(size: number, cells: number[], colour: number, valueAt: (row: number, col: number) => number): string {
+  const parts: string[] = [];
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      if ((cells[row * size + col] as number) !== colour) continue;
+      const x = col + 0.5;
+      const y = row + 0.5;
+      parts.push(`M${x} ${y}h0`);
+      if (valueAt(row, col + 1) === colour) parts.push(`M${x} ${y}h1`);
+      if (valueAt(row + 1, col) === colour) {
+        // Into the ribbon board below: stop at the seam so the next board can continue.
+        const end = row + 1 >= size ? size : y + 1;
+        parts.push(`M${x} ${y}V${end}`);
+      }
+    }
+  }
+  return parts.join('');
+}
+
 /** The board of an Inkflow puzzle: ink flows between neighbouring cells; a tap cycles a cell; a drag paints. */
 export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options: InkBoardOptions = {}): BoardView<InkPuzzle, InkBoard> {
   const boardElement = createElement('div', { class: 'board ink-board', role: 'grid', 'aria-label': 'Inkflow board' });
+  const inkLayer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  inkLayer.setAttribute('class', 'ink-layer');
+  inkLayer.setAttribute('aria-hidden', 'true');
+  inkLayer.setAttribute('focusable', 'false');
+  const inkPathA = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  inkPathA.setAttribute('class', 'ink-stroke ink-stroke-a');
+  const inkPathB = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  inkPathB.setAttribute('class', 'ink-stroke ink-stroke-b');
+  inkLayer.append(inkPathA, inkPathB);
   const frame = createElement('div', { class: 'board-frame ink-frame' }, boardElement);
   let cellElements: CellElements[] = [];
   let builtFor = '';
@@ -79,16 +108,18 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options
     boardElement.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
     boardElement.style.gridTemplateRows = `repeat(${size}, 1fr)`;
     boardElement.replaceChildren();
+    inkLayer.setAttribute('viewBox', `0 0 ${size} ${size}`);
+    boardElement.append(inkLayer);
     cellElements = [];
     for (let cell = 0; cell < size * size; cell++) {
-      const blob = createElement('span', { class: 'blob' });
+      const givenMark = createElement('span', { class: 'given-mark' });
       const clueLabel = createElement('span', { class: 'clue-num' });
       const dot = createElement('span', { class: 'dot' });
       const cross = createElement('span', { class: 'auto-x' });
       cross.innerHTML = CROSS_SVG;
-      const element = createElement('div', { class: 'cell ink-cell', role: 'gridcell', 'data-i': cell, tabindex: cell === 0 ? '0' : '-1' }, blob, clueLabel, dot, cross);
+      const element = createElement('div', { class: 'cell ink-cell', role: 'gridcell', 'data-i': cell, tabindex: cell === 0 ? '0' : '-1' }, givenMark, clueLabel, dot, cross);
       boardElement.append(element);
-      cellElements.push({ element, blob, clueLabel, dot, cross });
+      cellElements.push({ element, givenMark, clueLabel, dot, cross });
       const digits = clueDigits(puzzle, cell);
       clueLabel.innerHTML = clueMarkup(puzzle, cell);
       clueLabel.className = `clue-num digits-${digits}`;
@@ -123,8 +154,6 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options
       const value = board.cells[cell] as number;
       const clue = puzzle.clues[cell] as number;
       const locked = isLocked(puzzle, cell);
-      const row = Math.floor(cell / size);
-      const col = cell % size;
       const classes = ['cell', 'ink-cell'];
       if (clue >= 0) classes.push('has-clue');
       if (locked && clue < 0 && puzzle.fixed[cell] !== FIXED_EMPTY) classes.push('given');
@@ -140,25 +169,20 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options
       if (cell === focusCell && !render.solved) classes.push('focused');
       const className = classes.join(' ');
       if (parts.element.className !== className) parts.element.className = className;
-      // the ink flows into neighbours of the same ink
-      if (isInk(value)) {
-        const sameInk = (otherRow: number, otherCol: number): boolean => flow && valueAt(otherRow, otherCol) === value;
-        const up = sameInk(row - 1, col);
-        const down = sameInk(row + 1, col);
-        const left = sameInk(row, col - 1);
-        const right = sameInk(row, col + 1);
-        const gap = '12%';
-        // joined sides reach a hair into the neighbour, so no seam shows between cells
-        const overlap = '-0.6px';
-        parts.blob.style.inset = `${up ? overlap : gap} ${right ? overlap : gap} ${down ? overlap : gap} ${left ? overlap : gap}`;
-        const cornerRadius = (firstJoined: boolean, secondJoined: boolean): string => (firstJoined || secondJoined ? '0' : '38%');
-        parts.blob.style.borderRadius = `${cornerRadius(up, left)} ${cornerRadius(up, right)} ${cornerRadius(down, right)} ${cornerRadius(down, left)}`;
-      }
       const label = clue >= 0 ? clueSpeech(puzzle, cell) : value === INK_A ? 'ink' : value === INK_B ? 'second ink' : isMark(value) ? 'marked empty' : 'empty';
       const text = `${cellName(cell)}, ${label}${locked && clue < 0 && puzzle.fixed[cell] !== FREE ? ', fixed' : ''}`;
       if (parts.element.getAttribute('aria-label') !== text) parts.element.setAttribute('aria-label', text);
       parts.element.setAttribute('tabindex', cell === focusCell ? '0' : '-1');
     }
+
+    // One SVG stroke layer for the whole board — round caps keep T/+ joins smooth (no blocky cell corners).
+    const flowValueAt = (atRow: number, atCol: number): number => (flow ? valueAt(atRow, atCol) : 0);
+    const pathA = inkPathData(size, board.cells, INK_A, flowValueAt);
+    const pathB = inkPathData(size, board.cells, INK_B, flowValueAt);
+    if (inkPathA.getAttribute('d') !== pathA) inkPathA.setAttribute('d', pathA);
+    if (inkPathB.getAttribute('d') !== pathB) inkPathB.setAttribute('d', pathB);
+    inkPathA.style.display = pathA ? '' : 'none';
+    inkPathB.style.display = pathB ? '' : 'none';
   }
 
   /* ---------------------------------------------------------- touching it */
