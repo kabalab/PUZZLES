@@ -7,6 +7,7 @@ import {
   applyRule,
   propagate,
   ruleBalance,
+  ruleLink,
   ruleThree,
   ruleUnique,
   STAGE_1_RULES,
@@ -54,6 +55,11 @@ function explain(puzzle: MamboPuzzle, deduction: Deduction): string {
       return `Every row and column has exactly half of each colour. This line already has all ${size / 2} of one colour, so ${where} must be ${colourName(colour)}.`;
     case 'unique':
       return `No two rows or columns may match. If ${where} were ${colourName(otherColour(colour))}, this line would copy another finished line. So it must be ${colourName(colour)}.`;
+    case 'link': {
+      const other = change.reasonCells[0];
+      const link = other !== undefined ? ` the clue between ${where} and ${cellName(other, size)}` : ' an = or ≠ clue';
+      return `Because of${link}, ${where} must be ${colourName(colour)}.`;
+    }
     default:
       return `${where} must be ${colourName(colour)}.`;
   }
@@ -67,6 +73,8 @@ function failReason(rule: RuleName): string {
       return 'a row or column would have too many of one colour';
     case 'unique':
       return 'two rows or columns would match';
+    case 'link':
+      return 'an = or ≠ clue would be broken';
     default:
       return 'a rule would break';
   }
@@ -76,7 +84,7 @@ export function mamboHint(puzzle: MamboPuzzle, board: MamboBoard): HintInfo | nu
   const conflicts = findConflicts(puzzle, board);
   if (conflicts.length > 0) {
     return {
-      text: 'Something already breaks a rule: a three-in-a-row, a line with too many of one colour, or two matching lines. Fix the marked cells first.',
+      text: 'Something already breaks a rule: a three-in-a-row, a line with too many of one colour, two matching lines, or an = / ≠ clue. Fix the marked cells first.',
       tone: 'warn',
       targets: conflicts.slice(0, 6),
       related: conflicts.slice(6),
@@ -94,7 +102,7 @@ export function mamboHint(puzzle: MamboPuzzle, board: MamboBoard): HintInfo | nu
   }
 
   const state = stateFromColours(puzzle, board.cells);
-  for (const rule of [ruleThree, ruleBalance, ruleUnique] as Rule[]) {
+  for (const rule of [ruleThree, ruleBalance, ruleLink, ruleUnique] as Rule[]) {
     const deductions = deductionsBy(rule, state, board, puzzle);
     if (deductions.length > 0) {
       const deduction = deductions[0]!;

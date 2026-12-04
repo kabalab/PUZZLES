@@ -2,24 +2,67 @@ import type { BoardHost, BoardRender, BoardView } from '../../common/gameKit/gam
 import { createElement } from '../../common/ui/dom';
 import { hapticTap } from '../../common/ui/haptics';
 import { siteTheme } from '../../common/ui/theme';
-import { BLANK, COLOUR_A, COLOUR_B, isLocked, type MamboBoard, type MamboPuzzle } from '../engine/types';
+import { BLANK, COLOUR_A, COLOUR_B, isLocked, type MamboBoard, type MamboEdge, type MamboPuzzle } from '../engine/types';
 import { nextValue } from '../gameDefinition';
-import { DEFAULT_PALETTE, mamboColours } from './palette';
+import {
+  DEFAULT_CUSTOM_A,
+  DEFAULT_CUSTOM_B,
+  DEFAULT_PALETTE,
+  mamboColours,
+  SETTING_CUSTOM_A,
+  SETTING_CUSTOM_B,
+} from './palette';
 
 export const SETTING_PALETTE = 'palette';
 
-/** Mambo board: two colours; tap cycles; drag paints. */
+function cornerMarks(): HTMLElement {
+  return createElement(
+    'span',
+    { class: 'corners', 'aria-hidden': 'true' },
+    createElement('i', { class: 'tl' }),
+    createElement('i', { class: 'tr' }),
+    createElement('i', { class: 'bl' }),
+    createElement('i', { class: 'br' }),
+  );
+}
+
+function edgeLabel(kind: MamboEdge['kind']): string {
+  return kind === 'eq' ? '=' : '\u2260';
+}
+
+/** Mambo board: two colours; tap cycles; drag paints; = / ≠ on shared borders. */
 export function createMamboBoardView(host: BoardHost<MamboPuzzle, MamboBoard>): BoardView<MamboPuzzle, MamboBoard> {
   const boardElement = createElement('div', { class: 'board mb-board', role: 'grid', 'aria-label': 'Mambo board' });
-  const frame = createElement('div', { class: 'board-frame mb-frame' }, boardElement);
+  const edgesLayer = createElement('div', { class: 'mb-edges', 'aria-hidden': 'true' });
+  const frame = createElement('div', { class: 'board-frame mb-frame' }, boardElement, edgesLayer);
   let cellElements: HTMLElement[] = [];
+  let edgeElements: HTMLElement[] = [];
   let builtFor = '';
   let size = 0;
   let current: BoardRender<MamboPuzzle, MamboBoard> | null = null;
   let side = 0;
   let focusCell = 0;
 
-  const buildKey = (puzzle: MamboPuzzle): string => `${puzzle.seed}|${puzzle.n}|${puzzle.given.join('')}`;
+  const buildKey = (puzzle: MamboPuzzle): string =>
+    `${puzzle.seed}|${puzzle.n}|${puzzle.given.join('')}|${puzzle.edges.map((edge) => `${edge.a}${edge.kind}${edge.b}`).join(',')}`;
+
+  function placeEdge(edge: MamboEdge): HTMLElement {
+    const horizontal = edge.b === edge.a + 1;
+    const row = Math.floor(edge.a / size);
+    const col = edge.a % size;
+    const element = createElement('span', {
+      class: `mb-edge ${edge.kind}`,
+      title: edge.kind === 'eq' ? 'Same colour' : 'Different colours',
+    }, edgeLabel(edge.kind));
+    if (horizontal) {
+      element.style.left = `calc(${col + 1} * var(--cell-px))`;
+      element.style.top = `calc(${row + 0.5} * var(--cell-px))`;
+    } else {
+      element.style.left = `calc(${col + 0.5} * var(--cell-px))`;
+      element.style.top = `calc(${row + 1} * var(--cell-px))`;
+    }
+    return element;
+  }
 
   function build(puzzle: MamboPuzzle): void {
     size = puzzle.n;
@@ -28,11 +71,21 @@ export function createMamboBoardView(host: BoardHost<MamboPuzzle, MamboBoard>): 
     boardElement.replaceChildren();
     cellElements = [];
     for (let cell = 0; cell < size * size; cell++) {
-      const pin = createElement('span', { class: 'pin' });
-      const element = createElement('div', { class: 'cell mb-cell', role: 'gridcell', 'data-i': cell, tabindex: cell === 0 ? '0' : '-1' }, pin);
+      const element = createElement(
+        'div',
+        { class: 'cell mb-cell', role: 'gridcell', 'data-i': cell, tabindex: cell === 0 ? '0' : '-1' },
+        createElement('span', { class: 'glyph', 'aria-hidden': 'true' }),
+        cornerMarks(),
+      );
       boardElement.append(element);
       cellElements.push(element);
     }
+    edgesLayer.replaceChildren();
+    edgeElements = puzzle.edges.map((edge) => {
+      const element = placeEdge(edge);
+      edgesLayer.append(element);
+      return element;
+    });
     builtFor = buildKey(puzzle);
   }
 
@@ -40,7 +93,13 @@ export function createMamboBoardView(host: BoardHost<MamboPuzzle, MamboBoard>): 
 
   function paint(render: BoardRender<MamboPuzzle, MamboBoard>): void {
     const { puzzle, board } = render;
-    const colours = mamboColours(host.setting(SETTING_PALETTE, DEFAULT_PALETTE), siteTheme.get());
+    const paletteId = host.setting(SETTING_PALETTE, DEFAULT_PALETTE);
+    const colours = mamboColours(
+      paletteId,
+      siteTheme.get(),
+      host.setting(SETTING_CUSTOM_A, DEFAULT_CUSTOM_A),
+      host.setting(SETTING_CUSTOM_B, DEFAULT_CUSTOM_B),
+    );
     boardElement.style.setProperty('--mb-a', colours.a);
     boardElement.style.setProperty('--mb-a-ink', colours.aInk);
     boardElement.style.setProperty('--mb-b', colours.b);
@@ -121,6 +180,9 @@ export function createMamboBoardView(host: BoardHost<MamboPuzzle, MamboBoard>): 
       if (element.getAttribute('aria-label') !== ariaLabel) element.setAttribute('aria-label', ariaLabel);
       element.setAttribute('tabindex', cell === focusCell ? '0' : '-1');
     }
+
+    // keep edge markers in sync if cell size changed
+    void edgeElements;
   }
 
   interface Stroke {

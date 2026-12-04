@@ -1,8 +1,8 @@
-/** Checking a board against Takuzu rules. */
+/** Checking a board against Takuzu rules (including = / ≠ edge clues). */
 import { boardGeometry } from './geometry';
-import { BLANK, COLOUR_A, COLOUR_B, type MamboBoard, type MamboPuzzle } from './types';
+import { BLANK, COLOUR_A, COLOUR_B, type MamboBoard, type MamboEdge, type MamboPuzzle } from './types';
 
-type PuzzleShape = Pick<MamboPuzzle, 'n' | 'given'>;
+type PuzzleShape = Pick<MamboPuzzle, 'n' | 'given'> & { edges?: readonly MamboEdge[] };
 
 function lineValues(cells: ArrayLike<number>, indices: number[]): number[] {
   return indices.map((i) => cells[i] as number);
@@ -28,7 +28,20 @@ function lineKey(values: number[]): string | null {
   return values.join('');
 }
 
-/** Full board obeys every Takuzu rule and matches givens. */
+function edgesOk(cells: ArrayLike<number>, edges: readonly MamboEdge[] | undefined): boolean {
+  if (!edges) return true;
+  for (const edge of edges) {
+    const a = cells[edge.a] as number;
+    const b = cells[edge.b] as number;
+    if (a !== COLOUR_A && a !== COLOUR_B) continue;
+    if (b !== COLOUR_A && b !== COLOUR_B) continue;
+    if (edge.kind === 'eq' && a !== b) return false;
+    if (edge.kind === 'neq' && a === b) return false;
+  }
+  return true;
+}
+
+/** Full board obeys every Takuzu rule, edge clues, and matches givens. */
 export function satisfiesRules(puzzle: PuzzleShape, cells: ArrayLike<number>): boolean {
   const geometry = boardGeometry(puzzle.n);
   const half = geometry.half;
@@ -38,6 +51,7 @@ export function satisfiesRules(puzzle: PuzzleShape, cells: ArrayLike<number>): b
     const given = puzzle.given[i] as number;
     if (given !== 0 && given !== value) return false;
   }
+  if (!edgesOk(cells, puzzle.edges)) return false;
   const rowKeys = new Set<string>();
   const colKeys = new Set<string>();
   for (let r = 0; r < geometry.size; r++) {
@@ -59,7 +73,7 @@ export function satisfiesRules(puzzle: PuzzleShape, cells: ArrayLike<number>): b
 
 export const isSolved = (puzzle: MamboPuzzle, board: MamboBoard): boolean => satisfiesRules(puzzle, board.cells);
 
-/** Cells that visibly break a rule right now (three-in-a-row, overfull line, duplicate completed lines). */
+/** Cells that visibly break a rule right now. */
 export function findConflicts(puzzle: MamboPuzzle, board: MamboBoard): number[] {
   const geometry = boardGeometry(puzzle.n);
   const half = geometry.half;
@@ -111,6 +125,18 @@ export function findConflicts(puzzle: MamboPuzzle, board: MamboBoard): number[] 
         for (const cell of indices) bad.add(cell);
         for (const cell of geometry.cols[prior]!) bad.add(cell);
       } else completedCols.set(key, c);
+    }
+  }
+
+  for (const edge of puzzle.edges) {
+    const a = board.cells[edge.a] as number;
+    const b = board.cells[edge.b] as number;
+    if (a !== COLOUR_A && a !== COLOUR_B) continue;
+    if (b !== COLOUR_A && b !== COLOUR_B) continue;
+    const broken = edge.kind === 'eq' ? a !== b : a === b;
+    if (broken) {
+      bad.add(edge.a);
+      bad.add(edge.b);
     }
   }
 

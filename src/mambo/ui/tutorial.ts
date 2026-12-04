@@ -15,7 +15,7 @@ function puzzleWithOpen(open: ReadonlySet<number>): MamboPuzzle {
     .split('')
     .map((ch) => (ch === 'A' ? COLOUR_A : COLOUR_B));
   const given = solution.map((colour, i) => (open.has(i) ? 0 : colour));
-  return { v: 1, seed: 0, difficulty: 'easy', variant: 'classic', n, given, solution, score: 0 };
+  return { v: 2, seed: 0, difficulty: 'easy', variant: 'classic', n, given, solution, edges: [], score: 0 };
 }
 
 function start(puzzle: MamboPuzzle, rows: readonly string[]): MamboBoard {
@@ -84,7 +84,7 @@ export function mamboTutorial(): KitTutorialStep<MamboPuzzle, MamboBoard>[] {
     },
     {
       title: 'Ready',
-      text: 'Bigger Mambo boards use the same three rules. Finished rows and columns dim a little so you can see what is settled. If you get stuck, Hint names a sure cell and explains why.',
+      text: 'Bigger Mambo boards use the same rules, plus = and ≠ on some borders (same colour / different colours). Fixed cells show corner marks; a circle means the first colour and a square means the second. Hint names a sure cell if you get stuck.',
     },
   ];
 }

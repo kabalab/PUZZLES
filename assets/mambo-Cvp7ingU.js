@@ -1,15 +1,26 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, m as mountGame } from "./mountGame-DNGAtQ-w.js";
-import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-BmjzfWkG.js";
-import { S as SeededRandom, h as hapticTap, d as createPickerRow } from "./tutorialScreen-Bhuley7U.js";
+import { i as isDifficulty, m as mountGame } from "./mountGame-BRI_D8mQ.js";
+import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-D7la0eM6.js";
+import { S as SeededRandom, h as hapticTap, d as createPickerRow } from "./tutorialScreen-B7sZOZIt.js";
 const BLANK = 0;
 const COLOUR_A = 1;
 const COLOUR_B = 2;
 const otherColour = (colour) => colour === COLOUR_A ? COLOUR_B : COLOUR_A;
 const SIZES = { easy: 6, medium: 8, hard: 10, expert: 12 };
 const isLocked = (puzzle, cell) => puzzle.given[cell] !== 0;
+function allAdjacencies(size) {
+  const pairs = [];
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      const cell = row * size + col;
+      if (col + 1 < size) pairs.push({ a: cell, b: cell + 1 });
+      if (row + 1 < size) pairs.push({ a: cell, b: cell + size });
+    }
+  }
+  return pairs;
+}
 const geometryCache = /* @__PURE__ */ new Map();
 function boardGeometry(size) {
   const cached = geometryCache.get(size);
@@ -208,8 +219,43 @@ function ruleUnique(state, emit) {
   scanGroup(state.geometry.cols);
   return changed;
 }
-const STAGE_0_RULES = [ruleThree, ruleBalance];
-const STAGE_1_RULES = [ruleThree, ruleBalance, ruleUnique];
+function ruleLink(state, emit) {
+  let changed = false;
+  const edges = state.shape.edges ?? [];
+  for (const edge of edges) {
+    const da = state.domains[edge.a];
+    const db = state.domains[edge.b];
+    if (edge.kind === "eq") {
+      if (da === COLOUR_A || da === COLOUR_B) {
+        if (narrow(state, edge.b, da, "link", [edge.a], emit)) changed = true;
+      } else if (db === COLOUR_A || db === COLOUR_B) {
+        if (narrow(state, edge.a, db, "link", [edge.b], emit)) changed = true;
+      } else {
+        const shared = da & db;
+        if (shared !== da && narrow(state, edge.a, shared, "link", [edge.b], emit)) changed = true;
+        if (state.failure) return changed;
+        const sharedB = state.domains[edge.a] & state.domains[edge.b];
+        if (sharedB !== state.domains[edge.b] && narrow(state, edge.b, sharedB, "link", [edge.a], emit)) changed = true;
+      }
+    } else {
+      if (da === COLOUR_A || da === COLOUR_B) {
+        if (narrow(state, edge.b, otherBit(da), "link", [edge.a], emit)) changed = true;
+      } else if (db === COLOUR_A || db === COLOUR_B) {
+        if (narrow(state, edge.a, otherBit(db), "link", [edge.b], emit)) changed = true;
+      }
+      const na = state.domains[edge.a];
+      const nb = state.domains[edge.b];
+      if ((na === COLOUR_A || na === COLOUR_B) && na === nb) {
+        state.failure = { rule: "link", cells: [edge.a, edge.b] };
+        changed = true;
+      }
+    }
+    if (state.failure) return changed;
+  }
+  return changed;
+}
+const STAGE_0_RULES = [ruleThree, ruleBalance, ruleLink];
+const STAGE_1_RULES = [ruleThree, ruleBalance, ruleLink, ruleUnique];
 function applyRule(state, rule) {
   const changes = [];
   rule(state, (change) => changes.push(change));
@@ -246,6 +292,18 @@ function lineKey(values) {
   if (values.some((value) => value !== COLOUR_A && value !== COLOUR_B)) return null;
   return values.join("");
 }
+function edgesOk(cells, edges) {
+  if (!edges) return true;
+  for (const edge of edges) {
+    const a = cells[edge.a];
+    const b = cells[edge.b];
+    if (a !== COLOUR_A && a !== COLOUR_B) continue;
+    if (b !== COLOUR_A && b !== COLOUR_B) continue;
+    if (edge.kind === "eq" && a !== b) return false;
+    if (edge.kind === "neq" && a === b) return false;
+  }
+  return true;
+}
 function satisfiesRules(puzzle, cells) {
   const geometry = boardGeometry(puzzle.n);
   const half = geometry.half;
@@ -255,6 +313,7 @@ function satisfiesRules(puzzle, cells) {
     const given = puzzle.given[i];
     if (given !== 0 && given !== value) return false;
   }
+  if (!edgesOk(cells, puzzle.edges)) return false;
   const rowKeys = /* @__PURE__ */ new Set();
   const colKeys = /* @__PURE__ */ new Set();
   for (let r = 0; r < geometry.size; r++) {
@@ -321,6 +380,17 @@ function findConflicts(puzzle, board) {
         for (const cell of indices) bad.add(cell);
         for (const cell of geometry.cols[prior]) bad.add(cell);
       } else completedCols.set(key, c);
+    }
+  }
+  for (const edge of puzzle.edges) {
+    const a = board.cells[edge.a];
+    const b = board.cells[edge.b];
+    if (a !== COLOUR_A && a !== COLOUR_B) continue;
+    if (b !== COLOUR_A && b !== COLOUR_B) continue;
+    const broken = edge.kind === "eq" ? a !== b : a === b;
+    if (broken) {
+      bad.add(edge.a);
+      bad.add(edge.b);
     }
   }
   return Array.from(bad).sort((a, b) => a - b);
@@ -442,11 +512,13 @@ function solve(start2, puzzle, limit = 2, rules = STAGE_1_RULES, maxNodes = 8e4)
   search(start2.clone());
   return { solutions, nodes, gaveUp };
 }
+const GENERATOR_VERSION = 2;
+const EDGE_RATE = 0.15;
 const TIERS = {
-  easy: { removeWith: 0, needs: (result) => result.stage === 0, targetGivens: (n) => Math.floor(n * n * 0.5) },
-  medium: { removeWith: 1, needs: (result) => result.stage >= 1, targetGivens: (n) => Math.floor(n * n * 0.4) },
-  hard: { removeWith: 2, needs: (result) => result.stage >= 1, targetGivens: (n) => Math.floor(n * n * 0.32) },
-  expert: { removeWith: 2, needs: (result) => result.stage >= 2, targetGivens: (n) => Math.floor(n * n * 0.28) }
+  easy: { removeWith: 0, needs: (result) => result.stage === 0, targetGivens: (n) => Math.floor(n * n * 0.48) },
+  medium: { removeWith: 1, needs: (result) => result.stage >= 1, targetGivens: (n) => Math.floor(n * n * 0.38) },
+  hard: { removeWith: 2, needs: (result) => result.stage >= 1, targetGivens: (n) => Math.floor(n * n * 0.3) },
+  expert: { removeWith: 2, needs: (result) => result.stage >= 2, targetGivens: (n) => Math.floor(n * n * 0.26) }
 };
 function noThree(values) {
   for (let i = 0; i < values.length - 2; i++) {
@@ -534,10 +606,34 @@ const hasUniqueSolution = (puzzle, solution) => {
   const only = search.solutions[0];
   return !search.gaveUp && search.solutions.length === 1 && !!only && only.every((value, i) => value === solution[i]);
 };
-function stripGivens(given, solution, size, random, target, stage) {
+function placeEdges(solution, size, random) {
+  const pairs = allAdjacencies(size);
+  random.shuffle(pairs);
+  const count = Math.max(1, Math.round(pairs.length * EDGE_RATE));
+  const edges = [];
+  for (let i = 0; i < count && i < pairs.length; i++) {
+    const { a, b } = pairs[i];
+    edges.push({ a, b, kind: solution[a] === solution[b] ? "eq" : "neq" });
+  }
+  return edges;
+}
+function trimRedundantEdges(given, solution, size, edges, random) {
+  if (edges.length === 0) return edges;
+  const kept = edges.slice();
+  random.shuffle(kept);
+  const floor = Math.max(1, Math.round(allAdjacencies(size).length * 0.06));
+  for (let i = kept.length - 1; i >= 0 && kept.length > floor; i--) {
+    const trial = kept.slice(0, i).concat(kept.slice(i + 1));
+    const shape = { n: size, given, edges: trial };
+    if (hasUniqueSolution(shape, solution)) kept.splice(i, 1);
+  }
+  if (!hasUniqueSolution({ n: size, given, edges: kept }, solution)) return edges;
+  return kept;
+}
+function stripGivens(given, solution, size, edges, random, target, stage) {
   const order = [...Array(size * size).keys()];
   random.shuffle(order);
-  const shape = { n: size, given };
+  const shape = { n: size, given, edges };
   for (const cell of order) {
     if (given.filter((v) => v !== 0).length <= target) break;
     given[cell] = 0;
@@ -564,37 +660,40 @@ function buildPuzzle(difficulty, seed, random) {
   const size = SIZES[difficulty];
   const tier = TIERS[difficulty];
   const solution = randomSolution(random, size);
-  if (!solution || !satisfiesRules({ n: size, given: new Array(size * size).fill(0) }, solution)) {
+  if (!solution || !satisfiesRules({ n: size, given: new Array(size * size).fill(0), edges: [] }, solution)) {
     return null;
   }
+  let edges = placeEdges(solution, size, random.fork());
   const given = solution.slice();
-  stripGivens(given, solution, size, random, tier.targetGivens(size), tier.removeWith);
-  if (!hasUniqueSolution({ n: size, given }, solution)) {
+  stripGivens(given, solution, size, edges, random.fork(), tier.targetGivens(size), tier.removeWith);
+  edges = trimRedundantEdges(given, solution, size, edges, random.fork());
+  if (!hasUniqueSolution({ n: size, given, edges }, solution)) {
     const blanks = [...Array(size * size).keys()].filter((i) => given[i] === 0);
     random.shuffle(blanks);
     for (const cell of blanks) {
       given[cell] = solution[cell];
-      if (hasUniqueSolution({ n: size, given }, solution)) break;
+      if (hasUniqueSolution({ n: size, given, edges }, solution)) break;
     }
   }
-  const result = grade({ n: size, given }, 3);
-  if (!hasUniqueSolution({ n: size, given }, solution)) {
+  const result = grade({ n: size, given, edges }, 3);
+  if (!hasUniqueSolution({ n: size, given, edges }, solution)) {
     return null;
   }
   if (result.solved && !tier.needs(result) && (difficulty === "hard" || difficulty === "expert")) ;
   return {
-    v: 1,
+    v: 2,
     n: size,
     seed,
     difficulty,
     variant: "classic",
     given: given.slice(),
     solution: solution.slice(),
+    edges,
     score: result.score
   };
 }
 function generateMamboPuzzle(difficulty, seed, _variant = "classic") {
-  const root = new SeededRandom(mixSeed("mambo", difficulty, seed));
+  const root = new SeededRandom(mixSeed("mambo", difficulty, seed, `v${GENERATOR_VERSION}`));
   for (let attempt = 0; attempt < 40; attempt++) {
     const puzzle = buildPuzzle(difficulty, seed, root.fork());
     if (puzzle) return puzzle;
@@ -604,20 +703,23 @@ function generateMamboPuzzle(difficulty, seed, _variant = "classic") {
   let solution = null;
   for (let i = 0; i < 20 && !solution; i++) solution = randomSolution(fallbackRandom.fork(), size);
   if (!solution) throw new Error(`Mambo generator failed for ${difficulty}/${seed}`);
+  let edges = placeEdges(solution, size, fallbackRandom.fork());
   const given = solution.slice();
-  stripGivens(given, solution, size, fallbackRandom, Math.floor(size * size * 0.55), 0);
-  if (!hasUniqueSolution({ n: size, given }, solution)) {
+  stripGivens(given, solution, size, edges, fallbackRandom, Math.floor(size * size * 0.55), 0);
+  edges = trimRedundantEdges(given, solution, size, edges, fallbackRandom.fork());
+  if (!hasUniqueSolution({ n: size, given, edges }, solution)) {
     for (let i = 0; i < given.length; i++) given[i] = solution[i];
   }
-  const result = grade({ n: size, given }, 3);
+  const result = grade({ n: size, given, edges }, 3);
   return {
-    v: 1,
+    v: 2,
     n: size,
     seed,
     difficulty,
     variant: "classic",
     given,
     solution,
+    edges,
     score: result.score
   };
 }
@@ -647,6 +749,11 @@ function explain(puzzle, deduction) {
       return `Every row and column has exactly half of each colour. This line already has all ${size / 2} of one colour, so ${where} must be ${colourName(colour)}.`;
     case "unique":
       return `No two rows or columns may match. If ${where} were ${colourName(otherColour(colour))}, this line would copy another finished line. So it must be ${colourName(colour)}.`;
+    case "link": {
+      const other = change.reasonCells[0];
+      const link = other !== void 0 ? ` the clue between ${where} and ${cellName(other, size)}` : " an = or ≠ clue";
+      return `Because of${link}, ${where} must be ${colourName(colour)}.`;
+    }
     default:
       return `${where} must be ${colourName(colour)}.`;
   }
@@ -659,6 +766,8 @@ function failReason(rule) {
       return "a row or column would have too many of one colour";
     case "unique":
       return "two rows or columns would match";
+    case "link":
+      return "an = or ≠ clue would be broken";
     default:
       return "a rule would break";
   }
@@ -667,7 +776,7 @@ function mamboHint(puzzle, board) {
   const conflicts = findConflicts(puzzle, board);
   if (conflicts.length > 0) {
     return {
-      text: "Something already breaks a rule: a three-in-a-row, a line with too many of one colour, or two matching lines. Fix the marked cells first.",
+      text: "Something already breaks a rule: a three-in-a-row, a line with too many of one colour, two matching lines, or an = / ≠ clue. Fix the marked cells first.",
       tone: "warn",
       targets: conflicts.slice(0, 6),
       related: conflicts.slice(6)
@@ -684,7 +793,7 @@ function mamboHint(puzzle, board) {
     };
   }
   const state = stateFromColours(puzzle, board.cells);
-  for (const rule of [ruleThree, ruleBalance, ruleUnique]) {
+  for (const rule of [ruleThree, ruleBalance, ruleLink, ruleUnique]) {
     const deductions = deductionsBy(rule, state, board, puzzle);
     if (deductions.length > 0) {
       const deduction = deductions[0];
@@ -748,8 +857,27 @@ const parseNumberArray = (value, length, min, max) => {
   for (const item of value) if (!isIntegerInRange(item, min, max)) return null;
   return value;
 };
+function parseEdges(raw, cellCount) {
+  if (raw === void 0) return [];
+  if (!Array.isArray(raw)) return null;
+  const edges = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of raw) {
+    if (!isPlainObject(item)) return null;
+    if (!isIntegerInRange(item.a, 0, cellCount - 1) || !isIntegerInRange(item.b, 0, cellCount - 1)) return null;
+    if (item.a === item.b) return null;
+    if (item.kind !== "eq" && item.kind !== "neq") return null;
+    const a = Math.min(item.a, item.b);
+    const b = Math.max(item.a, item.b);
+    const key = `${a}|${b}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    edges.push({ a, b, kind: item.kind });
+  }
+  return edges;
+}
 function parseMamboPuzzle(raw) {
-  if (!isPlainObject(raw) || raw.v !== 1) return null;
+  if (!isPlainObject(raw) || raw.v !== 1 && raw.v !== 2) return null;
   const size = raw.n;
   if (!isIntegerInRange(size, 4, 14) || size % 2 !== 0) return null;
   const cellCount = size * size;
@@ -759,8 +887,21 @@ function parseMamboPuzzle(raw) {
   const solution = parseNumberArray(raw.solution, cellCount, 1, 2);
   if (!given || !solution) return null;
   for (let i = 0; i < cellCount; i++) if (given[i] !== 0 && given[i] !== solution[i]) return null;
+  const edges = parseEdges(raw.edges, cellCount);
+  if (!edges) return null;
+  if (raw.v === 1 && edges.length > 0) return null;
   const score = typeof raw.score === "number" && Number.isFinite(raw.score) ? raw.score : 0;
-  const puzzle = { v: 1, n: size, seed: raw.seed, difficulty: raw.difficulty, variant: "classic", given, solution, score };
+  const puzzle = {
+    v: raw.v === 1 ? 1 : 2,
+    n: size,
+    seed: raw.seed,
+    difficulty: raw.difficulty,
+    variant: "classic",
+    given,
+    solution,
+    edges,
+    score
+  };
   return satisfiesRules(puzzle, solution) ? puzzle : null;
 }
 function newMamboBoard(puzzle) {
@@ -802,16 +943,16 @@ function nextValue(current) {
 }
 const PALETTES = [
   {
-    id: "ember",
-    label: "Ember",
-    dark: { a: "#F0A06A", aInk: "#2A1810", b: "#3D2A55", bInk: "#F3E8FF" },
-    light: { a: "#F4B483", aInk: "#2A1810", b: "#5A3D78", bInk: "#F8F0FF" }
-  },
-  {
     id: "tide",
     label: "Tide",
     dark: { a: "#7EC8C4", aInk: "#12302E", b: "#1F3A5F", bInk: "#E6F2FF" },
     light: { a: "#9AD6D2", aInk: "#12302E", b: "#2C527F", bInk: "#F0F7FF" }
+  },
+  {
+    id: "ember",
+    label: "Ember",
+    dark: { a: "#F0A06A", aInk: "#2A1810", b: "#3D2A55", bInk: "#F3E8FF" },
+    light: { a: "#F4B483", aInk: "#2A1810", b: "#5A3D78", bInk: "#F8F0FF" }
   },
   {
     id: "orchid",
@@ -826,20 +967,54 @@ const PALETTES = [
     light: { a: "#F4F6F7", aInk: "#1C1F22", b: "#3A4048", bInk: "#F4F6F7" }
   }
 ];
-const DEFAULT_PALETTE = "ember";
-const paletteById = (id) => PALETTES.find((palette) => palette.id === id) ?? PALETTES[0];
-function mamboColours(paletteId, theme = siteTheme.get()) {
-  return paletteById(paletteId)[theme];
+const CUSTOM_PALETTE_ID = "custom";
+const DEFAULT_PALETTE = "tide";
+const DEFAULT_CUSTOM_A = "#7EC8C4";
+const DEFAULT_CUSTOM_B = "#1F3A5F";
+const SETTING_CUSTOM_A = "customA";
+const SETTING_CUSTOM_B = "customB";
+const HEX = /^#([0-9a-fA-F]{6})$/;
+function normalizeHex(value, fallback) {
+  const trimmed = value.trim();
+  if (HEX.test(trimmed)) return trimmed.toUpperCase();
+  if (/^[0-9a-fA-F]{6}$/.test(trimmed)) return `#${trimmed.toUpperCase()}`;
+  return fallback;
 }
+function contrastInk(hex) {
+  const match = HEX.exec(hex);
+  if (!match) return "#1C1F22";
+  const value = Number.parseInt(match[1], 16);
+  const r = value >> 16 & 255;
+  const g = value >> 8 & 255;
+  const b = value & 255;
+  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return luminance > 0.55 ? "#1C1F22" : "#F4F6F7";
+}
+function customColours(a, b) {
+  const colourA = normalizeHex(a, DEFAULT_CUSTOM_A);
+  const colourB = normalizeHex(b, DEFAULT_CUSTOM_B);
+  return { a: colourA, aInk: contrastInk(colourA), b: colourB, bInk: contrastInk(colourB) };
+}
+const paletteById = (id) => PALETTES.find((palette) => palette.id === id) ?? PALETTES[0];
 let activePaletteId = DEFAULT_PALETTE;
-function setActivePalette(id) {
-  const next = paletteById(id).id;
-  if (next === activePaletteId) return false;
-  activePaletteId = next;
+let activeCustomA = DEFAULT_CUSTOM_A;
+let activeCustomB = DEFAULT_CUSTOM_B;
+function setActivePalette(id, customA = activeCustomA, customB = activeCustomB) {
+  const nextId = id === CUSTOM_PALETTE_ID || PALETTES.some((palette) => palette.id === id) ? id : DEFAULT_PALETTE;
+  const nextA = normalizeHex(customA, DEFAULT_CUSTOM_A);
+  const nextB = normalizeHex(customB, DEFAULT_CUSTOM_B);
+  if (nextId === activePaletteId && nextA === activeCustomA && nextB === activeCustomB) return false;
+  activePaletteId = nextId;
+  activeCustomA = nextA;
+  activeCustomB = nextB;
   return true;
 }
+function mamboColours(paletteId, theme = siteTheme.get(), customA = activeCustomA, customB = activeCustomB) {
+  if (paletteId === CUSTOM_PALETTE_ID) return customColours(customA, customB);
+  return paletteById(paletteId)[theme];
+}
 function mamboVariables(theme) {
-  const colours = mamboColours(activePaletteId, theme);
+  const colours = mamboColours(activePaletteId, theme, activeCustomA, activeCustomB);
   return { "--mb-a": colours.a, "--mb-a-ink": colours.aInk, "--mb-b": colours.b, "--mb-b-ink": colours.bInk };
 }
 registerThemeExtension(mamboVariables);
@@ -847,17 +1022,52 @@ function paletteSwatch(palette) {
   const colours = palette.dark;
   return `<svg viewBox="0 0 36 36" class="king" aria-hidden="true"><rect x="3" y="7" width="15" height="22" rx="4" fill="${colours.a}"/><rect x="18" y="7" width="15" height="22" rx="4" fill="${colours.b}"/></svg>`;
 }
+function customSwatch(a = activeCustomA, b = activeCustomB) {
+  const colours = customColours(a, b);
+  return `<svg viewBox="0 0 36 36" class="king" aria-hidden="true"><rect x="3" y="7" width="15" height="22" rx="4" fill="${colours.a}"/><rect x="18" y="7" width="15" height="22" rx="4" fill="${colours.b}"/></svg>`;
+}
 const SETTING_PALETTE = "palette";
+function cornerMarks() {
+  return createElement(
+    "span",
+    { class: "corners", "aria-hidden": "true" },
+    createElement("i", { class: "tl" }),
+    createElement("i", { class: "tr" }),
+    createElement("i", { class: "bl" }),
+    createElement("i", { class: "br" })
+  );
+}
+function edgeLabel(kind) {
+  return kind === "eq" ? "=" : "≠";
+}
 function createMamboBoardView(host) {
   const boardElement = createElement("div", { class: "board mb-board", role: "grid", "aria-label": "Mambo board" });
-  const frame = createElement("div", { class: "board-frame mb-frame" }, boardElement);
+  const edgesLayer = createElement("div", { class: "mb-edges", "aria-hidden": "true" });
+  const frame = createElement("div", { class: "board-frame mb-frame" }, boardElement, edgesLayer);
   let cellElements = [];
   let builtFor = "";
   let size = 0;
   let current = null;
   let side = 0;
   let focusCell = 0;
-  const buildKey = (puzzle) => `${puzzle.seed}|${puzzle.n}|${puzzle.given.join("")}`;
+  const buildKey = (puzzle) => `${puzzle.seed}|${puzzle.n}|${puzzle.given.join("")}|${puzzle.edges.map((edge) => `${edge.a}${edge.kind}${edge.b}`).join(",")}`;
+  function placeEdge(edge) {
+    const horizontal = edge.b === edge.a + 1;
+    const row = Math.floor(edge.a / size);
+    const col = edge.a % size;
+    const element = createElement("span", {
+      class: `mb-edge ${edge.kind}`,
+      title: edge.kind === "eq" ? "Same colour" : "Different colours"
+    }, edgeLabel(edge.kind));
+    if (horizontal) {
+      element.style.left = `calc(${col + 1} * var(--cell-px))`;
+      element.style.top = `calc(${row + 0.5} * var(--cell-px))`;
+    } else {
+      element.style.left = `calc(${col + 0.5} * var(--cell-px))`;
+      element.style.top = `calc(${row + 1} * var(--cell-px))`;
+    }
+    return element;
+  }
   function build(puzzle) {
     size = puzzle.n;
     boardElement.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
@@ -865,17 +1075,33 @@ function createMamboBoardView(host) {
     boardElement.replaceChildren();
     cellElements = [];
     for (let cell = 0; cell < size * size; cell++) {
-      const pin = createElement("span", { class: "pin" });
-      const element = createElement("div", { class: "cell mb-cell", role: "gridcell", "data-i": cell, tabindex: cell === 0 ? "0" : "-1" }, pin);
+      const element = createElement(
+        "div",
+        { class: "cell mb-cell", role: "gridcell", "data-i": cell, tabindex: cell === 0 ? "0" : "-1" },
+        createElement("span", { class: "glyph", "aria-hidden": "true" }),
+        cornerMarks()
+      );
       boardElement.append(element);
       cellElements.push(element);
     }
+    edgesLayer.replaceChildren();
+    puzzle.edges.map((edge) => {
+      const element = placeEdge(edge);
+      edgesLayer.append(element);
+      return element;
+    });
     builtFor = buildKey(puzzle);
   }
   const cellName2 = (cell) => `Row ${Math.floor(cell / size) + 1}, column ${cell % size + 1}`;
   function paint(render) {
     const { puzzle, board } = render;
-    const colours = mamboColours(host.setting(SETTING_PALETTE, DEFAULT_PALETTE), siteTheme.get());
+    const paletteId = host.setting(SETTING_PALETTE, DEFAULT_PALETTE);
+    const colours = mamboColours(
+      paletteId,
+      siteTheme.get(),
+      host.setting(SETTING_CUSTOM_A, DEFAULT_CUSTOM_A),
+      host.setting(SETTING_CUSTOM_B, DEFAULT_CUSTOM_B)
+    );
     boardElement.style.setProperty("--mb-a", colours.a);
     boardElement.style.setProperty("--mb-a-ink", colours.aInk);
     boardElement.style.setProperty("--mb-b", colours.b);
@@ -1077,7 +1303,7 @@ function puzzleWithOpen(open) {
   const n = 6;
   const solution = BOARD.join("").split("").map((ch) => ch === "A" ? COLOUR_A : COLOUR_B);
   const given = solution.map((colour, i) => open.has(i) ? 0 : colour);
-  return { v: 1, seed: 0, difficulty: "easy", variant: "classic", n, given, solution, score: 0 };
+  return { v: 2, seed: 0, difficulty: "easy", variant: "classic", n, given, solution, edges: [], score: 0 };
 }
 function start(puzzle, rows) {
   const text = [...rows.join("")];
@@ -1140,7 +1366,7 @@ function mamboTutorial() {
     },
     {
       title: "Ready",
-      text: "Bigger Mambo boards use the same three rules. Finished rows and columns dim a little so you can see what is settled. If you get stuck, Hint names a sure cell and explains why."
+      text: "Bigger Mambo boards use the same rules, plus = and ≠ on some borders (same colour / different colours). Fixed cells show corner marks; a circle means the first colour and a square means the second. Hint names a sure cell if you get stuck."
     }
   ];
 }
@@ -1158,6 +1384,51 @@ function boardPicture(puzzle) {
   }
   return `<svg viewBox="0 0 ${size} ${size}" aria-hidden="true" focusable="false">${rects.join("")}</svg>`;
 }
+function syncPalette(store) {
+  const changed = setActivePalette(
+    store.setting(SETTING_PALETTE, DEFAULT_PALETTE),
+    store.setting(SETTING_CUSTOM_A, DEFAULT_CUSTOM_A),
+    store.setting(SETTING_CUSTOM_B, DEFAULT_CUSTOM_B)
+  );
+  if (changed) applyTheme(siteTheme.get());
+}
+function createCustomColourRow(store) {
+  const aInput = createElement("input", {
+    type: "color",
+    value: normalizeHex(store.setting(SETTING_CUSTOM_A, DEFAULT_CUSTOM_A), DEFAULT_CUSTOM_A),
+    "aria-label": "First colour"
+  });
+  const bInput = createElement("input", {
+    type: "color",
+    value: normalizeHex(store.setting(SETTING_CUSTOM_B, DEFAULT_CUSTOM_B), DEFAULT_CUSTOM_B),
+    "aria-label": "Second colour"
+  });
+  const apply = () => {
+    store.setSetting(SETTING_CUSTOM_A, normalizeHex(aInput.value, DEFAULT_CUSTOM_A));
+    store.setSetting(SETTING_CUSTOM_B, normalizeHex(bInput.value, DEFAULT_CUSTOM_B));
+    if (store.setting(SETTING_PALETTE, DEFAULT_PALETTE) !== CUSTOM_PALETTE_ID) {
+      store.setSetting(SETTING_PALETTE, CUSTOM_PALETTE_ID);
+    }
+    syncPalette(store);
+  };
+  aInput.addEventListener("input", apply);
+  bInput.addEventListener("input", apply);
+  const element = createElement(
+    "div",
+    { class: "mb-custom-colours" },
+    createElement("div", { class: "mb-custom-field" }, createElement("div", { class: "label" }, "First colour"), aInput),
+    createElement("div", { class: "mb-custom-field" }, createElement("div", { class: "label" }, "Second colour"), bInput)
+  );
+  return {
+    element,
+    update() {
+      const selected = store.setting(SETTING_PALETTE, DEFAULT_PALETTE) === CUSTOM_PALETTE_ID;
+      element.toggleAttribute("hidden", !selected);
+      aInput.value = normalizeHex(store.setting(SETTING_CUSTOM_A, DEFAULT_CUSTOM_A), DEFAULT_CUSTOM_A);
+      bInput.value = normalizeHex(store.setting(SETTING_CUSTOM_B, DEFAULT_CUSTOM_B), DEFAULT_CUSTOM_B);
+    }
+  };
+}
 const mamboUi = {
   definition: mamboDefinition,
   tagline: "Fill the grid with two colours. Balance, never three in a row.",
@@ -1165,7 +1436,7 @@ const mamboUi = {
   rules: [
     {
       title: "The goal",
-      body: "Fill every cell with one of two colours. Fixed cells are part of the puzzle and cannot be changed."
+      body: "Fill every cell with one of two colours. Fixed cells are part of the puzzle and cannot be changed. Fixed cells show small corner marks; the first colour has a circle and the second has a square."
     },
     {
       title: "Balance",
@@ -1180,8 +1451,12 @@ const mamboUi = {
       body: "No two rows may be the same, and no two columns may be the same."
     },
     {
+      title: "Same and different",
+      body: "Some borders show = or ≠. Neighbours with = must be the same colour; neighbours with ≠ must be different colours. Those clues are part of the puzzle."
+    },
+    {
       title: "Marking",
-      body: "Tap a cell to cycle blank, first colour, second colour. Drag across cells to paint. Choose a colour pair in Settings."
+      body: "Tap a cell to cycle blank, first colour, second colour. Drag across cells to paint. Choose a colour pair in Settings, or pick your own Custom colours."
     },
     {
       title: "Hints",
@@ -1196,18 +1471,29 @@ const mamboUi = {
   statsNote: "Daily puzzles are not counted in these totals.",
   createBoardView: (host) => createMamboBoardView(host),
   settingsGroups(store) {
+    const customRow = createCustomColourRow(store);
+    const picker = createPickerRow(
+      "Colour pair",
+      [
+        ...PALETTES.map((palette) => ({ value: palette.id, label: palette.label, markup: paletteSwatch(palette) })),
+        {
+          value: CUSTOM_PALETTE_ID,
+          label: "Custom",
+          markup: customSwatch(store.setting(SETTING_CUSTOM_A, DEFAULT_CUSTOM_A), store.setting(SETTING_CUSTOM_B, DEFAULT_CUSTOM_B))
+        }
+      ],
+      () => store.setting(SETTING_PALETTE, DEFAULT_PALETTE),
+      (value) => {
+        store.setSetting(SETTING_PALETTE, value);
+        syncPalette(store);
+        customRow.update();
+      }
+    );
     return [
       {
         label: "Colours",
         className: "glyph-group",
-        rows: [
-          createPickerRow(
-            "Colour pair",
-            PALETTES.map((palette) => ({ value: palette.id, label: palette.label, markup: paletteSwatch(palette) })),
-            () => store.setting(SETTING_PALETTE, DEFAULT_PALETTE),
-            (value) => store.setSetting(SETTING_PALETTE, value)
-          )
-        ]
+        rows: [picker, customRow]
       }
     ];
   },
@@ -1217,16 +1503,14 @@ const mamboUi = {
     return size ? `${size}×${size}` : "";
   },
   onMount(context) {
-    const sync = () => {
-      if (setActivePalette(context.store.setting(SETTING_PALETTE, DEFAULT_PALETTE))) applyTheme(siteTheme.get());
-    };
+    const sync = () => syncPalette(context.store);
     sync();
     context.store.subscribe(sync);
   }
 };
 function WorkerWrapper(options) {
   return new Worker(
-    "" + new URL("generator.worker-wtTdb7St.js", import.meta.url).href,
+    "" + new URL("generator.worker-CCbcJYXR.js", import.meta.url).href,
     {
       name: options?.name
     }

@@ -1,15 +1,15 @@
 /**
  * Mambo deductions. Domains are bit sets: bit 1 = colour A, bit 2 = colour B.
  *
- * Stage 0: three-in-a-row prevention, balance (line half full).
+ * Stage 0: three-in-a-row prevention, balance, = / ≠ edge clues.
  * Stage 1: uniqueness of completed / nearly completed lines.
  */
 import { boardGeometry, type Geometry } from './geometry';
-import { COLOUR_A, COLOUR_B, type MamboPuzzle } from './types';
+import { COLOUR_A, COLOUR_B, type MamboEdge } from './types';
 
 export const ANY_COLOUR = 3;
 
-export type RuleName = 'three' | 'balance' | 'unique' | 'probe' | 'given';
+export type RuleName = 'three' | 'balance' | 'unique' | 'link' | 'probe' | 'given';
 
 export interface Failure {
   rule: RuleName;
@@ -28,6 +28,7 @@ export interface Change {
 export interface PuzzleShape {
   n: number;
   given: ArrayLike<number>;
+  edges?: readonly MamboEdge[];
 }
 
 export class State {
@@ -59,13 +60,13 @@ export class State {
   }
 }
 
-export function initialState(puzzle: Pick<MamboPuzzle, 'n' | 'given'>): State {
+export function initialState(puzzle: PuzzleShape): State {
   const domains = new Uint8Array(puzzle.n * puzzle.n);
   for (let i = 0; i < domains.length; i++) domains[i] = (puzzle.given[i] as number) !== 0 ? (puzzle.given[i] as number) : ANY_COLOUR;
   return new State(puzzle, domains);
 }
 
-export function stateFromColours(puzzle: Pick<MamboPuzzle, 'n' | 'given'>, cells: ArrayLike<number>): State {
+export function stateFromColours(puzzle: PuzzleShape, cells: ArrayLike<number>): State {
   const domains = new Uint8Array(puzzle.n * puzzle.n);
   for (let i = 0; i < domains.length; i++) {
     const given = puzzle.given[i] as number;
@@ -231,8 +232,47 @@ export function ruleUnique(state: State, emit: ((change: Change) => void) | null
   return changed;
 }
 
-export const STAGE_0_RULES: readonly Rule[] = [ruleThree, ruleBalance];
-export const STAGE_1_RULES: readonly Rule[] = [ruleThree, ruleBalance, ruleUnique];
+/** = forces matching colours; ≠ forces opposite colours. */
+export function ruleLink(state: State, emit: ((change: Change) => void) | null): boolean {
+  let changed = false;
+  const edges = state.shape.edges ?? [];
+  for (const edge of edges) {
+    const da = state.domains[edge.a] as number;
+    const db = state.domains[edge.b] as number;
+    if (edge.kind === 'eq') {
+      if (da === COLOUR_A || da === COLOUR_B) {
+        if (narrow(state, edge.b, da, 'link', [edge.a], emit)) changed = true;
+      } else if (db === COLOUR_A || db === COLOUR_B) {
+        if (narrow(state, edge.a, db, 'link', [edge.b], emit)) changed = true;
+      } else {
+        // both open: intersect domains so they share the same options
+        const shared = da & db;
+        if (shared !== da && narrow(state, edge.a, shared, 'link', [edge.b], emit)) changed = true;
+        if (state.failure) return changed;
+        const sharedB = (state.domains[edge.a] as number) & (state.domains[edge.b] as number);
+        if (sharedB !== (state.domains[edge.b] as number) && narrow(state, edge.b, sharedB, 'link', [edge.a], emit)) changed = true;
+      }
+    } else {
+      if (da === COLOUR_A || da === COLOUR_B) {
+        if (narrow(state, edge.b, otherBit(da), 'link', [edge.a], emit)) changed = true;
+      } else if (db === COLOUR_A || db === COLOUR_B) {
+        if (narrow(state, edge.a, otherBit(db), 'link', [edge.b], emit)) changed = true;
+      }
+      // both decided same colour through other rules → failure once domains collapse
+      const na = state.domains[edge.a] as number;
+      const nb = state.domains[edge.b] as number;
+      if ((na === COLOUR_A || na === COLOUR_B) && na === nb) {
+        state.failure = { rule: 'link', cells: [edge.a, edge.b] };
+        changed = true;
+      }
+    }
+    if (state.failure) return changed;
+  }
+  return changed;
+}
+
+export const STAGE_0_RULES: readonly Rule[] = [ruleThree, ruleBalance, ruleLink];
+export const STAGE_1_RULES: readonly Rule[] = [ruleThree, ruleBalance, ruleLink, ruleUnique];
 
 /** Collect changes a rule would report (mutates state the same way as playing the rule). */
 export function applyRule(state: State, rule: Rule): Change[] {

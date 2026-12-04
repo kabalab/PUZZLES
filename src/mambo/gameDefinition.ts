@@ -3,7 +3,7 @@ import { isDifficulty, type GameDefinition } from '../common/gameKit/gameDefinit
 import { isIntegerInRange, isPlainObject } from '../common/utils/storage';
 import { generateMamboPuzzle } from './engine/generator';
 import { mamboHint, mamboReveal } from './engine/hints';
-import { BLANK, COLOUR_A, COLOUR_B, type MamboBoard, type MamboPuzzle } from './engine/types';
+import { BLANK, COLOUR_A, COLOUR_B, type MamboBoard, type MamboEdge, type MamboPuzzle } from './engine/types';
 import { findConflicts, findWrongCells, isSolved, satisfiesRules } from './engine/validate';
 
 const parseNumberArray = (value: unknown, length: number, min: number, max: number): number[] | null => {
@@ -12,8 +12,28 @@ const parseNumberArray = (value: unknown, length: number, min: number, max: numb
   return value as number[];
 };
 
+function parseEdges(raw: unknown, cellCount: number): MamboEdge[] | null {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return null;
+  const edges: MamboEdge[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!isPlainObject(item)) return null;
+    if (!isIntegerInRange(item.a, 0, cellCount - 1) || !isIntegerInRange(item.b, 0, cellCount - 1)) return null;
+    if (item.a === item.b) return null;
+    if (item.kind !== 'eq' && item.kind !== 'neq') return null;
+    const a = Math.min(item.a, item.b);
+    const b = Math.max(item.a, item.b);
+    const key = `${a}|${b}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    edges.push({ a, b, kind: item.kind });
+  }
+  return edges;
+}
+
 export function parseMamboPuzzle(raw: unknown): MamboPuzzle | null {
-  if (!isPlainObject(raw) || raw.v !== 1) return null;
+  if (!isPlainObject(raw) || (raw.v !== 1 && raw.v !== 2)) return null;
   const size = raw.n;
   if (!isIntegerInRange(size, 4, 14) || size % 2 !== 0) return null;
   const cellCount = size * size;
@@ -23,8 +43,22 @@ export function parseMamboPuzzle(raw: unknown): MamboPuzzle | null {
   const solution = parseNumberArray(raw.solution, cellCount, 1, 2);
   if (!given || !solution) return null;
   for (let i = 0; i < cellCount; i++) if (given[i]! !== 0 && given[i] !== solution[i]) return null;
+  const edges = parseEdges(raw.edges, cellCount);
+  if (!edges) return null;
+  // v1 boards had no edges; v2 may include them
+  if (raw.v === 1 && edges.length > 0) return null;
   const score = typeof raw.score === 'number' && Number.isFinite(raw.score) ? raw.score : 0;
-  const puzzle: MamboPuzzle = { v: 1, n: size, seed: raw.seed, difficulty: raw.difficulty, variant: 'classic', given, solution, score };
+  const puzzle: MamboPuzzle = {
+    v: raw.v === 1 ? 1 : 2,
+    n: size,
+    seed: raw.seed,
+    difficulty: raw.difficulty,
+    variant: 'classic',
+    given,
+    solution,
+    edges,
+    score,
+  };
   return satisfiesRules(puzzle, solution) ? puzzle : null;
 }
 

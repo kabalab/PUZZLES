@@ -19,7 +19,7 @@ export interface Grade {
   score: number;
 }
 
-type PuzzleShape = Pick<MamboPuzzle, 'n' | 'given'>;
+type PuzzleShape = Pick<MamboPuzzle, 'n' | 'given' | 'edges'>;
 
 function probeSweep(state: State, check: (trial: State) => boolean): number {
   let found = 0;

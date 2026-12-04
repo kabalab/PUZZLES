@@ -122,6 +122,17 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   const COLOUR_A = 1;
   const COLOUR_B = 2;
   const SIZES = { easy: 6, medium: 8, hard: 10, expert: 12 };
+  function allAdjacencies(size) {
+    const pairs = [];
+    for (let row = 0; row < size; row++) {
+      for (let col = 0; col < size; col++) {
+        const cell = row * size + col;
+        if (col + 1 < size) pairs.push({ a: cell, b: cell + 1 });
+        if (row + 1 < size) pairs.push({ a: cell, b: cell + size });
+      }
+    }
+    return pairs;
+  }
   const ANY_COLOUR = 3;
   class State {
     constructor(shape, domains) {
@@ -284,8 +295,43 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     scanGroup(state.geometry.cols);
     return changed;
   }
-  const STAGE_0_RULES = [ruleThree, ruleBalance];
-  const STAGE_1_RULES = [ruleThree, ruleBalance, ruleUnique];
+  function ruleLink(state, emit) {
+    let changed = false;
+    const edges = state.shape.edges ?? [];
+    for (const edge of edges) {
+      const da = state.domains[edge.a];
+      const db = state.domains[edge.b];
+      if (edge.kind === "eq") {
+        if (da === COLOUR_A || da === COLOUR_B) {
+          if (narrow(state, edge.b, da, "link", [edge.a], emit)) changed = true;
+        } else if (db === COLOUR_A || db === COLOUR_B) {
+          if (narrow(state, edge.a, db, "link", [edge.b], emit)) changed = true;
+        } else {
+          const shared = da & db;
+          if (shared !== da && narrow(state, edge.a, shared, "link", [edge.b], emit)) changed = true;
+          if (state.failure) return changed;
+          const sharedB = state.domains[edge.a] & state.domains[edge.b];
+          if (sharedB !== state.domains[edge.b] && narrow(state, edge.b, sharedB, "link", [edge.a], emit)) changed = true;
+        }
+      } else {
+        if (da === COLOUR_A || da === COLOUR_B) {
+          if (narrow(state, edge.b, otherBit(da), "link", [edge.a], emit)) changed = true;
+        } else if (db === COLOUR_A || db === COLOUR_B) {
+          if (narrow(state, edge.a, otherBit(db), "link", [edge.b], emit)) changed = true;
+        }
+        const na = state.domains[edge.a];
+        const nb = state.domains[edge.b];
+        if ((na === COLOUR_A || na === COLOUR_B) && na === nb) {
+          state.failure = { rule: "link", cells: [edge.a, edge.b] };
+          changed = true;
+        }
+      }
+      if (state.failure) return changed;
+    }
+    return changed;
+  }
+  const STAGE_0_RULES = [ruleThree, ruleBalance, ruleLink];
+  const STAGE_1_RULES = [ruleThree, ruleBalance, ruleLink, ruleUnique];
   function propagate(state, rules = STAGE_1_RULES) {
     for (let guard = 0; guard < 500; guard++) {
       let changed = false;
@@ -317,6 +363,18 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     if (values.some((value) => value !== COLOUR_A && value !== COLOUR_B)) return null;
     return values.join("");
   }
+  function edgesOk(cells, edges) {
+    if (!edges) return true;
+    for (const edge of edges) {
+      const a = cells[edge.a];
+      const b = cells[edge.b];
+      if (a !== COLOUR_A && a !== COLOUR_B) continue;
+      if (b !== COLOUR_A && b !== COLOUR_B) continue;
+      if (edge.kind === "eq" && a !== b) return false;
+      if (edge.kind === "neq" && a === b) return false;
+    }
+    return true;
+  }
   function satisfiesRules(puzzle, cells) {
     const geometry = boardGeometry(puzzle.n);
     const half = geometry.half;
@@ -326,6 +384,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       const given = puzzle.given[i];
       if (given !== 0 && given !== value) return false;
     }
+    if (!edgesOk(cells, puzzle.edges)) return false;
     const rowKeys = /* @__PURE__ */ new Set();
     const colKeys = /* @__PURE__ */ new Set();
     for (let r = 0; r < geometry.size; r++) {
@@ -453,11 +512,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     search(start.clone());
     return { solutions, nodes, gaveUp };
   }
+  const GENERATOR_VERSION = 2;
+  const EDGE_RATE = 0.15;
   const TIERS = {
-    easy: { removeWith: 0, needs: (result) => result.stage === 0, targetGivens: (n) => Math.floor(n * n * 0.5) },
-    medium: { removeWith: 1, needs: (result) => result.stage >= 1, targetGivens: (n) => Math.floor(n * n * 0.4) },
-    hard: { removeWith: 2, needs: (result) => result.stage >= 1, targetGivens: (n) => Math.floor(n * n * 0.32) },
-    expert: { removeWith: 2, needs: (result) => result.stage >= 2, targetGivens: (n) => Math.floor(n * n * 0.28) }
+    easy: { removeWith: 0, needs: (result) => result.stage === 0, targetGivens: (n) => Math.floor(n * n * 0.48) },
+    medium: { removeWith: 1, needs: (result) => result.stage >= 1, targetGivens: (n) => Math.floor(n * n * 0.38) },
+    hard: { removeWith: 2, needs: (result) => result.stage >= 1, targetGivens: (n) => Math.floor(n * n * 0.3) },
+    expert: { removeWith: 2, needs: (result) => result.stage >= 2, targetGivens: (n) => Math.floor(n * n * 0.26) }
   };
   function noThree(values) {
     for (let i = 0; i < values.length - 2; i++) {
@@ -545,10 +606,34 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const only = search.solutions[0];
     return !search.gaveUp && search.solutions.length === 1 && !!only && only.every((value, i) => value === solution[i]);
   };
-  function stripGivens(given, solution, size, random, target, stage) {
+  function placeEdges(solution, size, random) {
+    const pairs = allAdjacencies(size);
+    random.shuffle(pairs);
+    const count = Math.max(1, Math.round(pairs.length * EDGE_RATE));
+    const edges = [];
+    for (let i = 0; i < count && i < pairs.length; i++) {
+      const { a, b } = pairs[i];
+      edges.push({ a, b, kind: solution[a] === solution[b] ? "eq" : "neq" });
+    }
+    return edges;
+  }
+  function trimRedundantEdges(given, solution, size, edges, random) {
+    if (edges.length === 0) return edges;
+    const kept = edges.slice();
+    random.shuffle(kept);
+    const floor = Math.max(1, Math.round(allAdjacencies(size).length * 0.06));
+    for (let i = kept.length - 1; i >= 0 && kept.length > floor; i--) {
+      const trial = kept.slice(0, i).concat(kept.slice(i + 1));
+      const shape = { n: size, given, edges: trial };
+      if (hasUniqueSolution(shape, solution)) kept.splice(i, 1);
+    }
+    if (!hasUniqueSolution({ n: size, given, edges: kept }, solution)) return edges;
+    return kept;
+  }
+  function stripGivens(given, solution, size, edges, random, target, stage) {
     const order = [...Array(size * size).keys()];
     random.shuffle(order);
-    const shape = { n: size, given };
+    const shape = { n: size, given, edges };
     for (const cell of order) {
       if (given.filter((v) => v !== 0).length <= target) break;
       given[cell] = 0;
@@ -575,37 +660,40 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const size = SIZES[difficulty];
     const tier = TIERS[difficulty];
     const solution = randomSolution(random, size);
-    if (!solution || !satisfiesRules({ n: size, given: new Array(size * size).fill(0) }, solution)) {
+    if (!solution || !satisfiesRules({ n: size, given: new Array(size * size).fill(0), edges: [] }, solution)) {
       return null;
     }
+    let edges = placeEdges(solution, size, random.fork());
     const given = solution.slice();
-    stripGivens(given, solution, size, random, tier.targetGivens(size), tier.removeWith);
-    if (!hasUniqueSolution({ n: size, given }, solution)) {
+    stripGivens(given, solution, size, edges, random.fork(), tier.targetGivens(size), tier.removeWith);
+    edges = trimRedundantEdges(given, solution, size, edges, random.fork());
+    if (!hasUniqueSolution({ n: size, given, edges }, solution)) {
       const blanks = [...Array(size * size).keys()].filter((i) => given[i] === 0);
       random.shuffle(blanks);
       for (const cell of blanks) {
         given[cell] = solution[cell];
-        if (hasUniqueSolution({ n: size, given }, solution)) break;
+        if (hasUniqueSolution({ n: size, given, edges }, solution)) break;
       }
     }
-    const result = grade({ n: size, given }, 3);
-    if (!hasUniqueSolution({ n: size, given }, solution)) {
+    const result = grade({ n: size, given, edges }, 3);
+    if (!hasUniqueSolution({ n: size, given, edges }, solution)) {
       return null;
     }
     if (result.solved && !tier.needs(result) && (difficulty === "hard" || difficulty === "expert")) ;
     return {
-      v: 1,
+      v: 2,
       n: size,
       seed,
       difficulty,
       variant: "classic",
       given: given.slice(),
       solution: solution.slice(),
+      edges,
       score: result.score
     };
   }
   function generateMamboPuzzle(difficulty, seed, _variant = "classic") {
-    const root = new SeededRandom(mixSeed("mambo", difficulty, seed));
+    const root = new SeededRandom(mixSeed("mambo", difficulty, seed, `v${GENERATOR_VERSION}`));
     for (let attempt = 0; attempt < 40; attempt++) {
       const puzzle = buildPuzzle(difficulty, seed, root.fork());
       if (puzzle) return puzzle;
@@ -615,20 +703,23 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     let solution = null;
     for (let i = 0; i < 20 && !solution; i++) solution = randomSolution(fallbackRandom.fork(), size);
     if (!solution) throw new Error(`Mambo generator failed for ${difficulty}/${seed}`);
+    let edges = placeEdges(solution, size, fallbackRandom.fork());
     const given = solution.slice();
-    stripGivens(given, solution, size, fallbackRandom, Math.floor(size * size * 0.55), 0);
-    if (!hasUniqueSolution({ n: size, given }, solution)) {
+    stripGivens(given, solution, size, edges, fallbackRandom, Math.floor(size * size * 0.55), 0);
+    edges = trimRedundantEdges(given, solution, size, edges, fallbackRandom.fork());
+    if (!hasUniqueSolution({ n: size, given, edges }, solution)) {
       for (let i = 0; i < given.length; i++) given[i] = solution[i];
     }
-    const result = grade({ n: size, given }, 3);
+    const result = grade({ n: size, given, edges }, 3);
     return {
-      v: 1,
+      v: 2,
       n: size,
       seed,
       difficulty,
       variant: "classic",
       given,
       solution,
+      edges,
       score: result.score
     };
   }

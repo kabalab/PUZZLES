@@ -19,6 +19,8 @@ describe('Mambo generation', () => {
         const puzzle = generateMamboPuzzle(difficulty, seed);
         expect(puzzle.n).toBe(SIZES[difficulty]);
         expect(puzzle.difficulty).toBe(difficulty);
+        expect(puzzle.v).toBe(2);
+        expect(puzzle.edges.length).toBeGreaterThan(0);
         expect(parseMamboPuzzle(JSON.parse(JSON.stringify(puzzle)))).toEqual(puzzle);
         expect(satisfiesRules(puzzle, puzzle.solution)).toBe(true);
         const result = solvePuzzle(puzzle, 2);
@@ -38,7 +40,7 @@ describe('Mambo generation', () => {
   it('rejects damaged puzzles and boards', () => {
     const puzzle = generateMamboPuzzle('easy', 9);
     expect(parseMamboPuzzle(null)).toBeNull();
-    expect(parseMamboPuzzle({ ...puzzle, v: 2 })).toBeNull();
+    expect(parseMamboPuzzle({ ...puzzle, v: 3 })).toBeNull();
     expect(parseMamboBoard(puzzle, { cells: [1, 2] })).toBeNull();
     const first = puzzle.given.findIndex((value) => value !== 0);
     const cells = new Array<number>(puzzle.n * puzzle.n).fill(BLANK);

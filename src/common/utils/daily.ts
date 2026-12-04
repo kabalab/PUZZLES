@@ -17,7 +17,7 @@ export const GENERATOR_VERSION: Record<string, number> = {
   inkflow: 2,
   fields: 1,
   loopyriver: 1,
-  mambo: 1,
+  mambo: 2,
   atoms: 4,
 };
 

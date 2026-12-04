@@ -1,0 +1,204 @@
+/* Mambo: the board */
+
+.mb-frame {
+  position: relative;
+  background: var(--surface-2);
+}
+.mb-board {
+  --mb-a: #7ec8c4;
+  --mb-a-ink: #12302e;
+  --mb-b: #1f3a5f;
+  --mb-b-ink: #e6f2ff;
+  position: relative;
+  z-index: 1;
+}
+.mb-board .mb-cell {
+  background-color: var(--surface-2);
+  box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+  container-type: size;
+  overflow: visible;
+  transition: background-color 0.18s ease;
+}
+.mb-cell.mb-a {
+  background-color: var(--mb-a);
+  color: var(--mb-a-ink);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--mb-a-ink) 18%, transparent);
+}
+.mb-cell.mb-b {
+  background-color: var(--mb-b);
+  color: var(--mb-b-ink);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--mb-b-ink) 16%, transparent);
+}
+.mb-cell.line-done.mb-a {
+  background-color: color-mix(in srgb, var(--mb-a) 72%, #000);
+  filter: saturate(0.92);
+}
+.mb-cell.line-done.mb-b {
+  background-color: color-mix(in srgb, var(--mb-b) 72%, #000);
+  filter: saturate(0.92);
+}
+
+/* Colour glyph: circle for A, square for B (every filled cell). */
+.mb-cell .glyph {
+  display: none;
+  position: absolute;
+  inset: 32%;
+  z-index: 2;
+  pointer-events: none;
+  background: currentColor;
+  opacity: 0.42;
+}
+.mb-cell.mb-a .glyph {
+  display: block;
+  border-radius: 50%;
+}
+.mb-cell.mb-b .glyph {
+  display: block;
+  border-radius: 18%;
+}
+
+/* Small L-brackets on the four corners — pinned cells only. */
+.mb-cell .corners {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.mb-cell.given .corners {
+  display: block;
+}
+.mb-cell .corners i {
+  position: absolute;
+  width: 18%;
+  height: 18%;
+  min-width: 4px;
+  min-height: 4px;
+  max-width: 9px;
+  max-height: 9px;
+  border-color: currentColor;
+  border-style: solid;
+  opacity: 0.7;
+}
+.mb-cell .corners .tl {
+  top: 10%;
+  left: 10%;
+  border-width: 1.5px 0 0 1.5px;
+  border-radius: 1px 0 0 0;
+}
+.mb-cell .corners .tr {
+  top: 10%;
+  right: 10%;
+  border-width: 1.5px 1.5px 0 0;
+  border-radius: 0 1px 0 0;
+}
+.mb-cell .corners .bl {
+  bottom: 10%;
+  left: 10%;
+  border-width: 0 0 1.5px 1.5px;
+  border-radius: 0 0 0 1px;
+}
+.mb-cell .corners .br {
+  bottom: 10%;
+  right: 10%;
+  border-width: 0 1.5px 1.5px 0;
+  border-radius: 0 0 1px 0;
+}
+
+/* = / ≠ clues on shared borders. */
+.mb-edges {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.mb-edge {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: calc(var(--cell-px) * 0.38);
+  height: calc(var(--cell-px) * 0.38);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--hairline-strong);
+  font-size: calc(var(--cell-px) * 0.22);
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 16%, transparent);
+  transform: translate(-50%, -50%);
+}
+.mb-edge.eq {
+  letter-spacing: -0.04em;
+}
+.mb-edge.neq {
+  font-size: calc(var(--cell-px) * 0.2);
+}
+
+.mb-board.solved .mb-cell {
+  animation: mb-solved 0.7s var(--ease) both;
+}
+@keyframes mb-solved {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.badge-mambo {
+  width: 150px;
+  margin: 0 auto;
+}
+.badge-mambo svg {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 18%, transparent);
+}
+
+/* Custom colour pickers in Settings. */
+.mb-custom-colours {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 4px 2px 2px;
+}
+.mb-custom-colours[hidden] {
+  display: none !important;
+}
+.mb-custom-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+}
+.mb-custom-field .label {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-dim);
+}
+.mb-custom-field input[type='color'] {
+  width: 100%;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+}
+.mb-custom-field input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.mb-custom-field input[type='color']::-webkit-color-swatch {
+  border: 1px solid var(--hairline-strong);
+  border-radius: 10px;
+}

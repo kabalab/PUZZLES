@@ -6,7 +6,7 @@ import { ANY_COLOUR, initialState, propagate, STAGE_1_RULES, State, type Rule } 
 import { satisfiesRules } from './validate';
 import { COLOUR_A, COLOUR_B, type MamboPuzzle } from './types';
 
-type PuzzleShape = Pick<MamboPuzzle, 'n' | 'given'>;
+type PuzzleShape = Pick<MamboPuzzle, 'n' | 'given' | 'edges'>;
 
 export interface SolveResult {
   solutions: number[][];
