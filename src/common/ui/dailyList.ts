@@ -10,6 +10,8 @@ export interface DailyListItem {
   noHints: boolean;
   /** Extra text after the label, such as the board size. */
   detail?: string;
+  /** True while this row's puzzle is being generated / opened. */
+  opening?: boolean;
 }
 
 /** The four daily puzzles of today, one row each, with their state and saved time. */
@@ -37,17 +39,21 @@ export function createDailyList(onOpen: (difficulty: string) => void): { element
           row = { button, icon, subtitle, chip };
           rows.set(item.difficulty, row);
         }
-        row.button.dataset.status = item.status;
-        row.button.setAttribute('aria-label', `${item.label} daily puzzle`);
-        row.icon.innerHTML = item.status === 'done' ? ICONS.check : ICONS.calendar;
+        const opening = !!item.opening;
+        row.button.dataset.status = opening ? 'opening' : item.status;
+        row.button.disabled = opening;
+        row.button.setAttribute('aria-label', opening ? `Opening ${item.label} daily puzzle` : `${item.label} daily puzzle`);
+        row.button.setAttribute('aria-busy', opening ? 'true' : 'false');
+        row.icon.innerHTML = item.status === 'done' && !opening ? ICONS.check : ICONS.calendar;
         const elapsedText = item.status === 'none' ? '' : formatDuration(item.elapsedMs);
-        row.subtitle.textContent =
-          item.status === 'none'
+        row.subtitle.textContent = opening
+          ? 'Opening\u2026'
+          : item.status === 'none'
             ? item.detail ?? 'Not started'
             : item.status === 'playing'
               ? `In progress \u00b7 ${elapsedText}`
               : `Solved in ${elapsedText}${item.noHints ? ' \u00b7 no hints' : ''}`;
-        row.chip.textContent = item.status === 'none' ? 'Play' : item.status === 'playing' ? 'Resume' : 'View';
+        row.chip.textContent = opening ? '…' : item.status === 'none' ? 'Play' : item.status === 'playing' ? 'Resume' : 'View';
       }
     },
   };

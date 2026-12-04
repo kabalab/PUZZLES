@@ -18,11 +18,20 @@ export function createDailyScreen<TPuzzle extends PuzzleBase, TBoard>(context: S
 
   const dateLine = createElement('p', { class: 'daily-date' });
   const streakBanner = createStreakBanner();
+  /** Which daily row is opening right now (`variant|difficulty`), so the list can show feedback. */
+  let openingKey: string | null = null;
   const sets = definition.variants.map((variantInfo) => {
     const list = createDailyList(async (difficulty) => {
-      if (store.loading) return;
-      await store.openDaily(difficulty as Difficulty, store.today(), variantInfo.id);
-      if (store.game?.mode === 'daily') context.navigate('game');
+      if (store.loading || openingKey) return;
+      openingKey = `${variantInfo.id}|${difficulty}`;
+      context.update();
+      try {
+        await store.openDaily(difficulty as Difficulty, store.today(), variantInfo.id);
+        if (store.game?.mode === 'daily') context.navigate('game');
+      } finally {
+        openingKey = null;
+        context.update();
+      }
     });
     return { variant: variantInfo.id, list, heading: hasVariants ? createElement('h2', { class: 'daily-set' }, variantInfo.label) : null };
   });
@@ -71,6 +80,7 @@ export function createDailyScreen<TPuzzle extends PuzzleBase, TBoard>(context: S
               elapsedMs: isOpen ? store.elapsedMs() : (record?.elapsedMs ?? 0),
               noHints: record?.noHints ?? false,
               detail: ui.dailyDetail?.(difficulty),
+              opening: openingKey === `${set.variant}|${difficulty}`,
             };
           }),
         );

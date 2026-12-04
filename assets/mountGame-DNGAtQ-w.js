@@ -1,21 +1,30 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { e as emptyStreak, i as isPlainObject, p as parseStreak, c as dateKey, a as isIntegerInRange, s as shiftDate, b as isDateKey, d as dailyKey, D as DAILY_DIFFICULTIES, l as liveStreak, f as dailySeed, r as recordFullDay, h as createElement, I as ICONS, m as formatDate, k as capitalize, j as createSegmentedControl, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-DlRwLAiw.js";
-import { r as randomSeed, a as Stopwatch, c as createStreakBanner, b as createDailyList, f as formatDuration, g as createToggleRow, e as buildSettingsScreen, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-Cd9ffoCQ.js";
+import { e as emptyStreak, i as isPlainObject, p as parseStreak, c as dateKey, a as isIntegerInRange, s as shiftDate, b as isDateKey, d as dailyKey, D as DAILY_DIFFICULTIES, l as liveStreak, f as dailySeed, r as recordFullDay, h as createElement, I as ICONS, m as formatDate, k as capitalize, j as createSegmentedControl, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-BmjzfWkG.js";
+import { r as randomSeed, a as Stopwatch, c as createStreakBanner, b as createDailyList, f as formatDuration, g as createToggleRow, e as buildSettingsScreen, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-Bhuley7U.js";
 const MAX_WORKERS = 3;
+const MAIN_FALLBACK_DELAY_MS = 350;
+const WORKER_DEAD_MS = 2e3;
 class WorkerPuzzleSource {
-  constructor(spawnWorker, generate, parsePuzzle) {
+  constructor(spawnWorker, generate, parsePuzzle, mainFallbackDelayMs = MAIN_FALLBACK_DELAY_MS, workerDeadMs = WORKER_DEAD_MS) {
     __publicField(this, "spawnWorker");
     __publicField(this, "generate");
     __publicField(this, "parsePuzzle");
+    __publicField(this, "mainFallbackDelayMs");
+    __publicField(this, "workerDeadMs");
     __publicField(this, "workerPool", []);
     __publicField(this, "nextId", 1);
     __publicField(this, "prefetched", /* @__PURE__ */ new Map());
     __publicField(this, "disposed", false);
+    __publicField(this, "workerBroken", false);
+    /** True after at least one worker reply succeeded — skip the main-thread race. */
+    __publicField(this, "workerProven", false);
     this.spawnWorker = spawnWorker;
     this.generate = generate;
     this.parsePuzzle = parsePuzzle;
+    this.mainFallbackDelayMs = mainFallbackDelayMs;
+    this.workerDeadMs = workerDeadMs;
   }
   request(difficulty, seed, variant) {
     if (seed === null) {
@@ -30,7 +39,7 @@ class WorkerPuzzleSource {
     return this.makePuzzle(difficulty, seed, variant);
   }
   prefetch(difficulty, variant) {
-    if (this.disposed) return;
+    if (this.disposed || this.workerBroken || !this.workerProven) return;
     const key = `${variant}|${difficulty}`;
     if (this.prefetched.has(key)) return;
     const job = this.makePuzzle(difficulty, randomSeed(), variant);
@@ -39,31 +48,87 @@ class WorkerPuzzleSource {
   }
   dispose() {
     this.disposed = true;
-    for (const pooled of this.workerPool) pooled.worker.terminate();
-    this.workerPool.length = 0;
+    this.markWorkersBroken();
     this.prefetched.clear();
   }
   makePuzzle(difficulty, seed, variant) {
+    if (this.workerBroken) return this.makeOnMainThread(difficulty, seed, variant);
     const slot = this.acquireIdleWorker();
     if (!slot) return this.makeOnMainThread(difficulty, seed, variant);
-    return new Promise((resolve) => {
-      const id = this.nextId++;
-      slot.busy = true;
-      slot.id = id;
-      slot.resolve = (reply) => {
-        slot.busy = false;
-        slot.resolve = null;
-        if ("puzzle" in reply) {
-          const puzzle = this.parsePuzzle(reply.puzzle);
-          if (puzzle) {
-            resolve(puzzle);
-            return;
-          }
-        }
-        resolve(this.generate(difficulty, seed, variant));
-      };
-      slot.worker.postMessage({ id, difficulty, seed, variant });
+    if (this.workerProven) return this.workerOnly(slot, difficulty, seed, variant);
+    return this.raceWorkerAndMain(slot, difficulty, seed, variant);
+  }
+  workerOnly(slot, difficulty, seed, variant) {
+    return new Promise((resolve, reject) => {
+      this.runWorkerJob(slot, difficulty, seed, variant, (puzzle) => {
+        if (puzzle) resolve(puzzle);
+        else this.makeOnMainThread(difficulty, seed, variant).then(resolve, reject);
+      });
     });
+  }
+  raceWorkerAndMain(slot, difficulty, seed, variant) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const win = (puzzle) => {
+        if (settled || this.disposed) return;
+        settled = true;
+        resolve(puzzle);
+      };
+      const lose = (error) => {
+        if (settled || this.disposed) return;
+        settled = true;
+        reject(error);
+      };
+      this.runWorkerJob(slot, difficulty, seed, variant, (puzzle) => {
+        if (puzzle) {
+          this.workerProven = true;
+          win(puzzle);
+        }
+      });
+      const startMain = () => {
+        if (settled || this.disposed) return;
+        this.makeOnMainThread(difficulty, seed, variant).then(win, lose);
+      };
+      if (this.mainFallbackDelayMs <= 0) startMain();
+      else setTimeout(startMain, this.mainFallbackDelayMs);
+    });
+  }
+  /**
+   * Post one job to `slot`. `onDone(puzzle)` gets a parsed puzzle, or null when the worker
+   * failed / timed out (callers fall back to the main thread).
+   */
+  runWorkerJob(slot, difficulty, seed, variant, onDone) {
+    const id = this.nextId++;
+    slot.busy = true;
+    slot.id = id;
+    const finish = (reply) => {
+      if (slot.timer !== null) {
+        clearTimeout(slot.timer);
+        slot.timer = null;
+      }
+      if (slot.id !== id) return;
+      slot.busy = false;
+      slot.resolve = null;
+      if ("puzzle" in reply) {
+        const puzzle = this.parsePuzzle(reply.puzzle);
+        if (puzzle) {
+          onDone(puzzle);
+          return;
+        }
+      }
+      onDone(null);
+    };
+    slot.resolve = finish;
+    slot.timer = setTimeout(() => {
+      if (slot.id !== id || !slot.resolve) return;
+      this.markWorkersBroken();
+    }, this.workerDeadMs);
+    try {
+      slot.worker.postMessage({ id, difficulty, seed, variant });
+    } catch {
+      this.workerBroken = true;
+      finish({ id, error: "postMessage failed" });
+    }
   }
   makeOnMainThread(difficulty, seed, variant) {
     return new Promise(
@@ -76,8 +141,26 @@ class WorkerPuzzleSource {
       }, 0)
     );
   }
+  /** Drop every worker and fail their in-flight jobs so callers fall back to the main thread. */
+  markWorkersBroken() {
+    this.workerBroken = true;
+    this.workerProven = false;
+    const pending = this.workerPool.splice(0);
+    for (const pooled of pending) {
+      if (pooled.timer !== null) clearTimeout(pooled.timer);
+      pooled.timer = null;
+      const reply = pooled.resolve;
+      pooled.resolve = null;
+      pooled.busy = false;
+      try {
+        pooled.worker.terminate();
+      } catch {
+      }
+      reply?.({ id: pooled.id, error: "worker failed" });
+    }
+  }
   acquireIdleWorker() {
-    if (this.disposed) return null;
+    if (this.disposed || this.workerBroken) return null;
     const idle = this.workerPool.find((pooled2) => !pooled2.busy);
     if (idle) return idle;
     if (this.workerPool.length >= MAX_WORKERS) return null;
@@ -87,10 +170,13 @@ class WorkerPuzzleSource {
     } catch {
       worker = null;
     }
-    if (!worker) return null;
-    const pooled = { worker, busy: false, resolve: null, id: 0 };
+    if (!worker) {
+      this.workerBroken = true;
+      return null;
+    }
+    const pooled = { worker, busy: false, resolve: null, id: 0, timer: null };
     worker.onmessage = (event) => pooled.resolve?.(event.data);
-    worker.onerror = () => pooled.resolve?.({ id: pooled.id, error: "worker failed" });
+    worker.onerror = () => this.markWorkersBroken();
     this.workerPool.push(pooled);
     return pooled;
   }
@@ -929,11 +1015,19 @@ function createDailyScreen(context) {
   const hasVariants = definition.variants.length > 1;
   const dateLine = createElement("p", { class: "daily-date" });
   const streakBanner = createStreakBanner();
+  let openingKey = null;
   const sets = definition.variants.map((variantInfo) => {
     const list = createDailyList(async (difficulty) => {
-      if (store.loading) return;
-      await store.openDaily(difficulty, store.today(), variantInfo.id);
-      if (store.game?.mode === "daily") context.navigate("game");
+      if (store.loading || openingKey) return;
+      openingKey = `${variantInfo.id}|${difficulty}`;
+      context.update();
+      try {
+        await store.openDaily(difficulty, store.today(), variantInfo.id);
+        if (store.game?.mode === "daily") context.navigate("game");
+      } finally {
+        openingKey = null;
+        context.update();
+      }
     });
     return { variant: variantInfo.id, list, heading: hasVariants ? createElement("h2", { class: "daily-set" }, variantInfo.label) : null };
   });
@@ -979,7 +1073,8 @@ function createDailyScreen(context) {
               status: record ? record.status : "none",
               elapsedMs: isOpen ? store.elapsedMs() : record?.elapsedMs ?? 0,
               noHints: record?.noHints ?? false,
-              detail: ui.dailyDetail?.(difficulty)
+              detail: ui.dailyDetail?.(difficulty),
+              opening: openingKey === `${set.variant}|${difficulty}`
             };
           })
         );

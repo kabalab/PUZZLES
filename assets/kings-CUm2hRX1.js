@@ -1,8 +1,8 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { r as randomSeed, S as SeededRandom, a as Stopwatch, h as hapticTap, c as createStreakBanner, b as createDailyList, f as formatDuration, d as createPickerRow, e as buildSettingsScreen, g as createToggleRow, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-Cd9ffoCQ.js";
-import { e as emptyStreak, i as isPlainObject, p as parseStreak, a as isIntegerInRange, b as isDateKey, s as shiftDate, d as dailyKey, c as dateKey, l as liveStreak, r as recordFullDay, f as dailySeed, g as registerThemeExtension, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, m as formatDate, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-DlRwLAiw.js";
+import { r as randomSeed, S as SeededRandom, a as Stopwatch, h as hapticTap, c as createStreakBanner, b as createDailyList, f as formatDuration, d as createPickerRow, e as buildSettingsScreen, g as createToggleRow, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-Bhuley7U.js";
+import { e as emptyStreak, i as isPlainObject, p as parseStreak, a as isIntegerInRange, b as isDateKey, s as shiftDate, d as dailyKey, c as dateKey, l as liveStreak, r as recordFullDay, f as dailySeed, g as registerThemeExtension, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, m as formatDate, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-BmjzfWkG.js";
 const cellOf = (size, row, col) => row * size + col;
 const rowOf = (size, cell) => cell / size | 0;
 const colOf = (size, cell) => cell % size;
@@ -1508,12 +1508,15 @@ class PuzzleSource {
   /**
    * @param workerTimeoutMs a worker job that has not answered by then is assumed lost and the
    *   puzzle is generated on the main thread instead (a safety net for a worker that fails
-   *   silently inside the iOS web view). Generous: the slowest Expert search takes about a second.
+   *   silently inside the iOS web view).
+   * @param mainFallbackDelayMs while workers are unproven, also start main-thread generation
+   *   after this delay so dailies do not sit idle waiting for a dead worker.
    */
-  constructor(spawn, recentHashes, workerTimeoutMs = 25e3) {
+  constructor(spawn, recentHashes, workerTimeoutMs = 8e3, mainFallbackDelayMs = 350) {
     __publicField(this, "spawn");
     __publicField(this, "recentHashes");
     __publicField(this, "workerTimeoutMs");
+    __publicField(this, "mainFallbackDelayMs");
     __publicField(this, "worker", null);
     __publicField(this, "workerBroken", false);
     __publicField(this, "nextId", 1);
@@ -1522,6 +1525,7 @@ class PuzzleSource {
     this.spawn = spawn;
     this.recentHashes = recentHashes;
     this.workerTimeoutMs = workerTimeoutMs;
+    this.mainFallbackDelayMs = mainFallbackDelayMs;
   }
   /** Start preparing a puzzle in the background (no-op if one is already on the way or ready). */
   prefetch(difficulty, size) {
@@ -1560,7 +1564,7 @@ class PuzzleSource {
     const worker = this.ensureWorker();
     if (!worker) return onMainThread();
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
+    const workerJob = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) {
           worker.postMessage({ type: "cancel", id });
@@ -1578,10 +1582,25 @@ class PuzzleSource {
         }
       });
       worker.postMessage({ type: "generate", id, difficulty, seed, avoid: [] });
-    }).catch((error) => {
-      if (error instanceof CancelledError) throw error;
-      this.workerBroken = true;
-      return onMainThread();
+    });
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const win = (puzzle) => {
+        if (settled) return;
+        settled = true;
+        resolve(puzzle);
+      };
+      workerJob.then(win, () => {
+        this.workerBroken = true;
+      });
+      setTimeout(() => {
+        if (settled) return;
+        onMainThread().then(win, (error) => {
+          if (settled) return;
+          settled = true;
+          reject(error);
+        });
+      }, this.mainFallbackDelayMs);
     });
   }
   /** Drop any prepared or running job (for example when the difficulty changes). */
@@ -3232,10 +3251,37 @@ function createDailyScreen(context) {
   const { store } = context;
   const dateLine = createElement("p", { class: "daily-date" });
   const streakBanner = createStreakBanner();
+  let opening = null;
+  const paint = () => {
+    const today = dateKey();
+    dateLine.textContent = `${formatDate(today)} · ${store.dailiesDone(today)} of ${DIFFICULTIES.length} solved`;
+    streakBanner.update(store.streak(), store.data.streak.best, store.dailiesDone(today), DIFFICULTIES.length);
+    list.update(
+      DIFFICULTIES.map((difficulty) => {
+        const rec = store.dailyRecord(difficulty, today);
+        const live = rec?.status === "playing" && store.game?.mode === "daily" && store.game.date === today && store.game.puzzle.difficulty === difficulty;
+        return {
+          difficulty,
+          label: capitalize(difficulty),
+          status: rec ? rec.status : "none",
+          elapsedMs: live ? store.elapsedMs() : rec?.elapsedMs ?? 0,
+          noHints: rec?.noHints ?? false,
+          opening: opening === difficulty
+        };
+      })
+    );
+  };
   const list = createDailyList(async (difficulty) => {
-    if (store.loading) return;
-    await store.openDaily(difficulty);
-    if (store.game?.mode === "daily") context.navigate("game");
+    if (store.loading || opening) return;
+    opening = difficulty;
+    paint();
+    try {
+      await store.openDaily(difficulty);
+      if (store.game?.mode === "daily") context.navigate("game");
+    } finally {
+      opening = null;
+      paint();
+    }
   });
   const element = createElement(
     "section",
@@ -3258,24 +3304,7 @@ function createDailyScreen(context) {
   );
   return {
     element,
-    update() {
-      const today = dateKey();
-      dateLine.textContent = `${formatDate(today)} · ${store.dailiesDone(today)} of ${DIFFICULTIES.length} solved`;
-      streakBanner.update(store.streak(), store.data.streak.best, store.dailiesDone(today), DIFFICULTIES.length);
-      list.update(
-        DIFFICULTIES.map((difficulty) => {
-          const rec = store.dailyRecord(difficulty, today);
-          const live = rec?.status === "playing" && store.game?.mode === "daily" && store.game.date === today && store.game.puzzle.difficulty === difficulty;
-          return {
-            difficulty,
-            label: capitalize(difficulty),
-            status: rec ? rec.status : "none",
-            elapsedMs: live ? store.elapsedMs() : rec?.elapsedMs ?? 0,
-            noHints: rec?.noHints ?? false
-          };
-        })
-      );
-    }
+    update: paint
   };
 }
 class BoardView {

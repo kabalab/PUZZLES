@@ -38,6 +38,8 @@ export interface ScreenContext<TPuzzle extends PuzzleBase, TBoard> {
   sheet(content: HTMLElement[], onClose?: () => void): SheetHandle;
   /** The name of the screen on show. */
   current(): string;
+  /** Re-render the visible screen (and any opening-state feedback). */
+  update(): void;
 }
 
 /** Everything about a game that the kit's screens cannot know. */

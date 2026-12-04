@@ -12,10 +12,39 @@ export function createDailyScreen(context: AppContext): Screen {
   const { store } = context;
   const dateLine = createElement('p', { class: 'daily-date' });
   const streakBanner = createStreakBanner();
+  let opening: Difficulty | null = null;
+
+  const paint = (): void => {
+    const today = dateKey();
+    dateLine.textContent = `${formatDate(today)} \u00b7 ${store.dailiesDone(today)} of ${DIFFICULTIES.length} solved`;
+    streakBanner.update(store.streak(), store.data.streak.best, store.dailiesDone(today), DIFFICULTIES.length);
+    list.update(
+      DIFFICULTIES.map((difficulty) => {
+        const rec = store.dailyRecord(difficulty, today);
+        const live = rec?.status === 'playing' && store.game?.mode === 'daily' && store.game.date === today && store.game.puzzle.difficulty === difficulty;
+        return {
+          difficulty,
+          label: capitalize(difficulty),
+          status: rec ? rec.status : 'none',
+          elapsedMs: live ? store.elapsedMs() : (rec?.elapsedMs ?? 0),
+          noHints: rec?.noHints ?? false,
+          opening: opening === difficulty,
+        };
+      }),
+    );
+  };
+
   const list = createDailyList(async (difficulty) => {
-    if (store.loading) return;
-    await store.openDaily(difficulty as Difficulty);
-    if (store.game?.mode === 'daily') context.navigate('game');
+    if (store.loading || opening) return;
+    opening = difficulty as Difficulty;
+    paint();
+    try {
+      await store.openDaily(difficulty as Difficulty);
+      if (store.game?.mode === 'daily') context.navigate('game');
+    } finally {
+      opening = null;
+      paint();
+    }
   });
 
   const element = createElement(
@@ -40,23 +69,6 @@ export function createDailyScreen(context: AppContext): Screen {
 
   return {
     element,
-    update() {
-      const today = dateKey();
-      dateLine.textContent = `${formatDate(today)} \u00b7 ${store.dailiesDone(today)} of ${DIFFICULTIES.length} solved`;
-      streakBanner.update(store.streak(), store.data.streak.best, store.dailiesDone(today), DIFFICULTIES.length);
-      list.update(
-        DIFFICULTIES.map((difficulty) => {
-          const rec = store.dailyRecord(difficulty, today);
-          const live = rec?.status === 'playing' && store.game?.mode === 'daily' && store.game.date === today && store.game.puzzle.difficulty === difficulty;
-          return {
-            difficulty,
-            label: capitalize(difficulty),
-            status: rec ? rec.status : 'none',
-            elapsedMs: live ? store.elapsedMs() : (rec?.elapsedMs ?? 0),
-            noHints: rec?.noHints ?? false,
-          };
-        }),
-      );
-    },
+    update: paint,
   };
 }

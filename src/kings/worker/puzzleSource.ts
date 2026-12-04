@@ -45,12 +45,15 @@ export class PuzzleSource {
   /**
    * @param workerTimeoutMs a worker job that has not answered by then is assumed lost and the
    *   puzzle is generated on the main thread instead (a safety net for a worker that fails
-   *   silently inside the iOS web view). Generous: the slowest Expert search takes about a second.
+   *   silently inside the iOS web view).
+   * @param mainFallbackDelayMs while workers are unproven, also start main-thread generation
+   *   after this delay so dailies do not sit idle waiting for a dead worker.
    */
   constructor(
     private readonly spawn: SpawnWorker | null,
     private readonly recentHashes: () => string[],
-    private readonly workerTimeoutMs = 25_000,
+    private readonly workerTimeoutMs = 8_000,
+    private readonly mainFallbackDelayMs = 350,
   ) {}
 
   /** Start preparing a puzzle in the background (no-op if one is already on the way or ready). */
@@ -95,7 +98,7 @@ export class PuzzleSource {
     const worker = this.ensureWorker();
     if (!worker) return onMainThread();
     const id = this.nextId++;
-    return new Promise<Puzzle>((resolve, reject) => {
+    const workerJob = new Promise<Puzzle>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) {
           worker.postMessage({ type: 'cancel', id });
@@ -113,10 +116,27 @@ export class PuzzleSource {
         },
       });
       worker.postMessage({ type: 'generate', id, difficulty, seed, avoid: [] });
-    }).catch((error: unknown) => {
-      if (error instanceof CancelledError) throw error;
-      this.workerBroken = true; // the worker misbehaved: this and later puzzles use the main thread
-      return onMainThread();
+    });
+
+    // Race a briefly delayed main-thread generate so a silent worker does not stall dailies.
+    return new Promise<Puzzle>((resolve, reject) => {
+      let settled = false;
+      const win = (puzzle: Puzzle): void => {
+        if (settled) return;
+        settled = true;
+        resolve(puzzle);
+      };
+      workerJob.then(win, () => {
+        this.workerBroken = true;
+      });
+      setTimeout(() => {
+        if (settled) return;
+        onMainThread().then(win, (error) => {
+          if (settled) return;
+          settled = true;
+          reject(error);
+        });
+      }, this.mainFallbackDelayMs);
     });
   }
 

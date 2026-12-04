@@ -1766,3 +1766,10 @@ img.king-img {
   background: var(--accent);
   color: var(--on-accent);
 }
+.daily-row[data-status='opening'] {
+  opacity: 0.72;
+}
+.daily-row[data-status='opening'] .chip {
+  background: var(--accent);
+  color: var(--on-accent);
+}
