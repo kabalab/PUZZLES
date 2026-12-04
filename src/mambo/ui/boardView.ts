@@ -26,8 +26,12 @@ function cornerMarks(): HTMLElement {
   );
 }
 
-function edgeLabel(kind: MamboEdge['kind']): string {
-  return kind === 'eq' ? '=' : '\u2260';
+/** Matched SVG marks so = and ≠ share the same optical weight and centering. */
+function edgeMark(kind: MamboEdge['kind']): string {
+  if (kind === 'eq') {
+    return '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.25h7M2.5 7.75h7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+  }
+  return '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.25h7M2.5 7.75h7M3.4 9.1 8.6 2.9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
 }
 
 /** Mambo board: two colours; tap cycles; drag paints; = / ≠ on shared borders. */
@@ -53,7 +57,8 @@ export function createMamboBoardView(host: BoardHost<MamboPuzzle, MamboBoard>): 
     const element = createElement('span', {
       class: `mb-edge ${edge.kind}`,
       title: edge.kind === 'eq' ? 'Same colour' : 'Different colours',
-    }, edgeLabel(edge.kind));
+      html: edgeMark(edge.kind),
+    });
     if (horizontal) {
       element.style.left = `calc(${col + 1} * var(--cell-px))`;
       element.style.top = `calc(${row + 0.5} * var(--cell-px))`;

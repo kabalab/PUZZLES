@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./kings-assh-YnP.js","./tutorialScreen-B7sZOZIt.js","./tutorialScreen-CsGgK9Vk.css","./kings-CglNpY8T.css","./inkflow-CIjHPEsO.js","./mountGame-BRI_D8mQ.js","./inkflow-Ccjcdq4t.css","./fields-CnM73YRe.js","./fields-ad7wpdm8.css","./loopyRiver-m5wCI9cg.js","./loopyRiver-Cv8HjZOc.css","./mambo-Cvp7ingU.js","./mambo-D8GJrb_s.css","./atoms-Bc9TutGu.js","./atoms-BDzhaVIX.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./kings-BSIaDyOc.js","./tutorialScreen-yxOQlt48.js","./tutorialScreen-CsGgK9Vk.css","./kings-CglNpY8T.css","./inkflow-B_LQSS86.js","./mountGame-DYg6tD00.js","./inkflow-Ccjcdq4t.css","./fields-CKqp8BFa.js","./fields-ad7wpdm8.css","./loopyRiver-BRSC4GEd.js","./loopyRiver-Cv8HjZOc.css","./mambo-Sd9BpGZA.js","./mambo-Bn1GFbs1.css","./atoms-DEgSEOiJ.js","./atoms-BDzhaVIX.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -504,7 +504,7 @@ const GAMES = [
     tagline: "One king in every row, column and colour.",
     icon: KINGS_ICON,
     storageKey: "kings.save.v1",
-    load: () => __vitePreload(() => import("./kings-assh-YnP.js"), true ? __vite__mapDeps([0,1,2,3]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./kings-BSIaDyOc.js"), true ? __vite__mapDeps([0,1,2,3]) : void 0, import.meta.url)
   },
   {
     id: "inkflow",
@@ -513,7 +513,7 @@ const GAMES = [
     icon: INKFLOW_ICON,
     storageKey: "inkflow.save.v1",
     dailyCount: 8,
-    load: () => __vitePreload(() => import("./inkflow-CIjHPEsO.js"), true ? __vite__mapDeps([4,5,1,2,6]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./inkflow-B_LQSS86.js"), true ? __vite__mapDeps([4,5,1,2,6]) : void 0, import.meta.url)
   },
   {
     id: "fields",
@@ -521,7 +521,7 @@ const GAMES = [
     tagline: "Split the board into light and shadow fields.",
     icon: FIELDS_ICON,
     storageKey: "fields.save.v1",
-    load: () => __vitePreload(() => import("./fields-CnM73YRe.js"), true ? __vite__mapDeps([7,5,1,2,8]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./fields-CKqp8BFa.js"), true ? __vite__mapDeps([7,5,1,2,8]) : void 0, import.meta.url)
   },
   {
     id: "loopy",
@@ -529,7 +529,7 @@ const GAMES = [
     tagline: "Draw one loop through every cell.",
     icon: LOOPY_ICON,
     storageKey: "loopy.save.v1",
-    load: () => __vitePreload(() => import("./loopyRiver-m5wCI9cg.js"), true ? __vite__mapDeps([9,5,1,2,10]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./loopyRiver-BRSC4GEd.js"), true ? __vite__mapDeps([9,5,1,2,10]) : void 0, import.meta.url)
   },
   {
     id: "mambo",
@@ -537,7 +537,7 @@ const GAMES = [
     tagline: "Fill the grid with two colours. Balance, never three in a row.",
     icon: MAMBO_ICON,
     storageKey: "mambo.save.v1",
-    load: () => __vitePreload(() => import("./mambo-Cvp7ingU.js"), true ? __vite__mapDeps([11,5,1,2,12]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./mambo-Sd9BpGZA.js"), true ? __vite__mapDeps([11,5,1,2,12]) : void 0, import.meta.url)
   },
   {
     id: "atoms",
@@ -545,7 +545,7 @@ const GAMES = [
     tagline: "Link atoms with bridges into one network.",
     icon: ATOMS_ICON,
     storageKey: "atoms.save.v1",
-    load: () => __vitePreload(() => import("./atoms-Bc9TutGu.js"), true ? __vite__mapDeps([13,5,1,2,14]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./atoms-DEgSEOiJ.js"), true ? __vite__mapDeps([13,5,1,2,14]) : void 0, import.meta.url)
   }
 ];
 const gameById = (id) => GAMES.find((game) => game.id === id);

@@ -105,7 +105,7 @@
   border-radius: 0 0 1px 0;
 }
 
-/* = / ≠ clues on shared borders. */
+/* = / ≠ clues on shared borders (matched SVG marks so both look even). */
 .mb-edges {
   position: absolute;
   inset: 0;
@@ -116,23 +116,19 @@
   position: absolute;
   display: grid;
   place-items: center;
-  width: calc(var(--cell-px) * 0.38);
-  height: calc(var(--cell-px) * 0.38);
+  width: calc(var(--cell-px) * 0.28);
+  height: calc(var(--cell-px) * 0.28);
   border-radius: 999px;
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--hairline-strong);
-  font-size: calc(var(--cell-px) * 0.22);
-  font-weight: 800;
-  line-height: 1;
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 16%, transparent);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 14%, transparent);
   transform: translate(-50%, -50%);
 }
-.mb-edge.eq {
-  letter-spacing: -0.04em;
-}
-.mb-edge.neq {
-  font-size: calc(var(--cell-px) * 0.2);
+.mb-edge svg {
+  display: block;
+  width: 55%;
+  height: 55%;
 }
 
 .mb-board.solved .mb-cell {

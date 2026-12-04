@@ -1,9 +1,9 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, m as mountGame } from "./mountGame-BRI_D8mQ.js";
-import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-D7la0eM6.js";
-import { S as SeededRandom, h as hapticTap, d as createPickerRow } from "./tutorialScreen-B7sZOZIt.js";
+import { i as isDifficulty, m as mountGame } from "./mountGame-DYg6tD00.js";
+import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-DHexBx0l.js";
+import { S as SeededRandom, h as hapticTap, d as createPickerRow } from "./tutorialScreen-yxOQlt48.js";
 const BLANK = 0;
 const COLOUR_A = 1;
 const COLOUR_B = 2;
@@ -1037,8 +1037,11 @@ function cornerMarks() {
     createElement("i", { class: "br" })
   );
 }
-function edgeLabel(kind) {
-  return kind === "eq" ? "=" : "≠";
+function edgeMark(kind) {
+  if (kind === "eq") {
+    return '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.25h7M2.5 7.75h7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+  }
+  return '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.25h7M2.5 7.75h7M3.4 9.1 8.6 2.9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
 }
 function createMamboBoardView(host) {
   const boardElement = createElement("div", { class: "board mb-board", role: "grid", "aria-label": "Mambo board" });
@@ -1057,8 +1060,9 @@ function createMamboBoardView(host) {
     const col = edge.a % size;
     const element = createElement("span", {
       class: `mb-edge ${edge.kind}`,
-      title: edge.kind === "eq" ? "Same colour" : "Different colours"
-    }, edgeLabel(edge.kind));
+      title: edge.kind === "eq" ? "Same colour" : "Different colours",
+      html: edgeMark(edge.kind)
+    });
     if (horizontal) {
       element.style.left = `calc(${col + 1} * var(--cell-px))`;
       element.style.top = `calc(${row + 0.5} * var(--cell-px))`;
