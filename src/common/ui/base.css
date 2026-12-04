@@ -10,6 +10,16 @@
   box-sizing: border-box;
 }
 
+/* Keep scrolling; hide the bar everywhere. */
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 :root {
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --radius: 18px;
@@ -1392,20 +1402,6 @@ img.king-img {
   max-width: none;
   padding-left: max(20px, calc((100% - 600px) / 2));
   padding-right: max(20px, calc((100% - 600px) / 2));
-}
-.home-main,
-.page {
-  scrollbar-width: thin;
-  scrollbar-color: var(--hairline-strong) transparent;
-}
-.home-main::-webkit-scrollbar,
-.page::-webkit-scrollbar {
-  width: 6px;
-}
-.home-main::-webkit-scrollbar-thumb,
-.page::-webkit-scrollbar-thumb {
-  background: var(--hairline-strong);
-  border-radius: 3px;
 }
 .logo .logo-tile {
   width: 64px;

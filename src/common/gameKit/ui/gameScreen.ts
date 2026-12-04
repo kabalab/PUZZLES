@@ -47,21 +47,6 @@ export function createGameScreen<TPuzzle extends PuzzleBase, TBoard>(context: Sc
     store.restart();
   });
 
-  /** A fresh puzzle of the selected kind. */
-  const newPuzzle = async (): Promise<void> => {
-    if (store.hasUnsavedProgress('level')) {
-      const ok = await context.confirm({
-        title: 'Start a new puzzle?',
-        body: 'Your unfinished puzzle will be replaced. It will not count as completed.',
-        confirmLabel: 'New puzzle',
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    store.showLevel();
-    await store.startLevel();
-  };
-
   function openMenu(): void {
     if (store.game?.mode === 'daily') {
       const sheet = context.sheet([
@@ -85,8 +70,20 @@ export function createGameScreen<TPuzzle extends PuzzleBase, TBoard>(context: Sc
       ]);
       return;
     }
-    const difficultyControl = createSegmentedControl<Difficulty>('Difficulty', DIFFICULTY_OPTIONS, store.difficulty, (to) => store.setDifficulty(to));
-    const variantControl = createSegmentedControl<string>(definition.variantTitle, definition.variants.map((variantInfo) => ({ value: variantInfo.id, label: variantInfo.label })), store.variant, (to) => store.setVariant(to));
+    // Keep picks local until Start so the puzzle in hand stays put if the sheet is dismissed.
+    let pendingDifficulty = store.difficulty;
+    let pendingVariant = store.variant;
+    const difficultyControl = createSegmentedControl<Difficulty>('Difficulty', DIFFICULTY_OPTIONS, pendingDifficulty, (to) => {
+      pendingDifficulty = to;
+    });
+    const variantControl = createSegmentedControl<string>(
+      definition.variantTitle,
+      definition.variants.map((variantInfo) => ({ value: variantInfo.id, label: variantInfo.label })),
+      pendingVariant,
+      (to) => {
+        pendingVariant = to;
+      },
+    );
     const sheet = context.sheet([
       createElement('h2', null, 'New puzzle'),
       ...(hasVariants ? [createElement('div', { class: 'field-label' }, definition.variantTitle), variantControl.element] : []),
@@ -103,7 +100,19 @@ export function createGameScreen<TPuzzle extends PuzzleBase, TBoard>(context: Sc
             'aria-label': 'Start puzzle',
             onClick: async () => {
               sheet.close();
-              await newPuzzle();
+              if (store.hasUnsavedProgress('level')) {
+                const ok = await context.confirm({
+                  title: 'Start a new puzzle?',
+                  body: 'Your unfinished puzzle will be replaced. It will not count as completed.',
+                  confirmLabel: 'New puzzle',
+                  danger: true,
+                });
+                if (!ok) return;
+              }
+              if (pendingVariant !== store.variant) store.setVariant(pendingVariant);
+              if (pendingDifficulty !== store.difficulty) store.setDifficulty(pendingDifficulty);
+              store.showLevel();
+              await store.startLevel();
             },
           },
           'Start puzzle',

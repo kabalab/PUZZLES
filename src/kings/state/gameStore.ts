@@ -522,12 +522,10 @@ export class Store {
     game.cells[cell] = to === 'king' ? KING : to === 'mark' ? MARK : EMPTY;
     this.edits++;
     if (to === 'mark' || (to === 'empty' && isMarkValue(previous))) hapticTap();
-    if (to === 'king') {
-      this.afterKingPlaced(cell);
-      if (isComplete(game)) this.complete(game);
-    } else if (wasKing) {
-      refreshAutoMarks(game, this.data.settings.autoMark);
-    }
+    if (to === 'king') this.afterKingPlaced(cell);
+    else if (wasKing) refreshAutoMarks(game, this.data.settings.autoMark);
+    // Removing a wrong extra king can leave a solved board — check after every edit.
+    if (isComplete(game)) this.complete(game);
   }
 
   private finishGesture(changed: boolean): void {
@@ -593,14 +591,11 @@ export class Store {
     if (outcome === 'changed') {
       const next = game.cells[cell] as number;
       if (next === MARK || (next === EMPTY && isMarkValue(previous))) hapticTap();
-      if (next === KING) {
-        this.afterKingPlaced(cell);
-        if (isComplete(game)) this.complete(game);
-        else this.persist();
-      } else {
-        if (previous === KING) refreshAutoMarks(game, this.data.settings.autoMark);
-        this.persist();
-      }
+      if (next === KING) this.afterKingPlaced(cell);
+      else if (previous === KING) refreshAutoMarks(game, this.data.settings.autoMark);
+      // Removing a wrong extra king can leave a solved board — check after every edit.
+      if (isComplete(game)) this.complete(game);
+      else this.persist();
     }
     this.emit();
   }

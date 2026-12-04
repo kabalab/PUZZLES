@@ -28,6 +28,11 @@ describe('Atoms generation', () => {
         const cols = new Set(puzzle.atoms.map((atom) => cellCol(atom.cell, puzzle.n)));
         expect(rows.size).toBeGreaterThanOrEqual(3);
         expect(cols.size).toBeGreaterThanOrEqual(3);
+        if (difficulty === 'hard' || difficulty === 'expert') {
+          expect(puzzle.atoms.length).toBeGreaterThanOrEqual(difficulty === 'hard' ? 12 : 16);
+          expect(rows.size).toBeGreaterThanOrEqual(4);
+          expect(cols.size).toBeGreaterThanOrEqual(4);
+        }
       }
     }, 120_000);
   }

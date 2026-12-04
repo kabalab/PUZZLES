@@ -176,6 +176,28 @@ describe('completion and the per-difficulty counters', () => {
     expect(store.data.stats.easy.completed).toBe(1);
   });
 
+  it('removing an extra wrong king completes when the rest are already right', async () => {
+    const store = await harness().make();
+    await store.play();
+    const solutionKings = solution(store);
+    const size = store.game!.puzzle.n;
+    const last = solutionKings[size - 1] as number;
+    const lastRow = Math.floor(last / size);
+    const wrongCell = lastRow * size + ((store.game!.puzzle.solution[lastRow] as number) + 2) % size;
+    // Extra king first, then every correct king — board stays unsolved while the extra remains.
+    store.tap(wrongCell);
+    store.tap(wrongCell);
+    for (const cell of solutionKings) {
+      store.tap(cell);
+      store.tap(cell);
+    }
+    expect(store.game!.solved).toBe(false);
+    expect(kingsOf(store.game!).length).toBe(size + 1);
+    store.tap(wrongCell); // remove the extra king
+    expect(store.game!.solved).toBe(true);
+    expect(store.view.completion).not.toBeNull();
+  });
+
   it('completing with a logical hint counts as completed but not as hint-free', async () => {
     const store = await harness().make();
     await store.play();

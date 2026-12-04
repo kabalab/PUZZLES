@@ -1,9 +1,9 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, m as mountGame } from "./mountGame-CcaOvu3o.js";
-import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-DQerZJEt.js";
-import { S as SeededRandom, h as hapticTap, d as createPickerRow } from "./tutorialScreen-CHrShrm9.js";
+import { i as isDifficulty, m as mountGame } from "./mountGame-ByytSXYx.js";
+import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-DlRwLAiw.js";
+import { S as SeededRandom, h as hapticTap, d as createPickerRow } from "./tutorialScreen-Cd9ffoCQ.js";
 const BLANK = 0;
 const COLOUR_A = 1;
 const COLOUR_B = 2;
@@ -886,14 +886,61 @@ function createMamboBoardView(host) {
     const badCells = /* @__PURE__ */ new Set([...render.conflicts, ...render.wrong]);
     const flashing = new Set(render.revealedCells);
     boardElement.classList.toggle("solved", render.solved);
+    const half = size / 2;
+    const lineSettled = (indices) => {
+      const values = indices.map((i) => board.cells[i]);
+      if (values.some((value) => value !== COLOUR_A && value !== COLOUR_B)) return false;
+      let countA = 0;
+      let countB = 0;
+      for (const value of values) {
+        if (value === COLOUR_A) countA++;
+        else countB++;
+      }
+      if (countA !== half || countB !== half) return false;
+      for (let i = 0; i < values.length - 2; i++) {
+        if (values[i] === values[i + 1] && values[i] === values[i + 2]) return false;
+      }
+      return true;
+    };
+    const settledRows = /* @__PURE__ */ new Set();
+    const settledCols = /* @__PURE__ */ new Set();
+    const rowKeys = /* @__PURE__ */ new Map();
+    const colKeys = /* @__PURE__ */ new Map();
+    for (let r = 0; r < size; r++) {
+      const indices = Array.from({ length: size }, (_, c) => r * size + c);
+      if (!lineSettled(indices)) continue;
+      const key = indices.map((i) => board.cells[i]).join("");
+      const prior = rowKeys.get(key);
+      if (prior !== void 0) {
+        settledRows.delete(prior);
+        continue;
+      }
+      rowKeys.set(key, r);
+      settledRows.add(r);
+    }
+    for (let c = 0; c < size; c++) {
+      const indices = Array.from({ length: size }, (_, r) => r * size + c);
+      if (!lineSettled(indices)) continue;
+      const key = indices.map((i) => board.cells[i]).join("");
+      const prior = colKeys.get(key);
+      if (prior !== void 0) {
+        settledCols.delete(prior);
+        continue;
+      }
+      colKeys.set(key, c);
+      settledCols.add(c);
+    }
     for (let cell = 0; cell < size * size; cell++) {
       const element = cellElements[cell];
       const value = board.cells[cell];
       const locked = isLocked(puzzle, cell);
+      const row = Math.floor(cell / size);
+      const col = cell % size;
       const classes = ["cell", "mb-cell"];
       if (value === COLOUR_A) classes.push("mb-a");
       else if (value === COLOUR_B) classes.push("mb-b");
       if (locked) classes.push("given");
+      if (settledRows.has(row) || settledCols.has(col)) classes.push("line-done");
       if (badCells.has(cell)) classes.push("conflict");
       if (hintOn && !focus.has(cell)) classes.push("dim");
       if (targets.has(cell)) classes.push("target");
@@ -1025,7 +1072,7 @@ function setCell(board, cell, value) {
   cells[cell] = value;
   return { cells };
 }
-const BOARD = ["AABBAB", "BBAABA", "ABABAB", "BABABA", "ABBAAB", "BAABBA"];
+const BOARD = ["AABABB", "AABBAB", "BBAABA", "ABAABB", "BABBAA", "BBABAA"];
 function puzzleWithOpen(open) {
   const n = 6;
   const solution = BOARD.join("").split("").map((ch) => ch === "A" ? COLOUR_A : COLOUR_B);
@@ -1053,18 +1100,18 @@ function mamboTutorial() {
     {
       title: "Two colours",
       text: "Every cell ends up one of two colours. Tap once for the first colour, again for the second, and again to clear. Drag across blank cells to paint the same colour.",
-      task: "Colour both outlined cells in the top row with the second colour (two taps on a blank cell).",
-      doneText: "The top row is now half and half, with no three in a line.",
+      task: "Colour the two outlined cells: second colour, then first colour (two taps, then one tap).",
+      doneText: "The top row is balanced and has no three in a line.",
       stage: {
         puzzle: paint,
         highlight: [2, 3],
-        goal: (board) => board.cells[2] === COLOUR_B && board.cells[3] === COLOUR_B
+        goal: (board) => board.cells[2] === COLOUR_B && board.cells[3] === COLOUR_A
       }
     },
     {
       title: "No three in a line",
       text: "Never put three cells of the same colour next to each other in a row or a column. When two of one colour already sit together, the next cell must flip.",
-      task: "The top row starts AA…. Fill the outlined cell with the other colour so you do not make three in a row.",
+      task: "The top row starts AA…. Fill the outlined cell with the other colour.",
       doneText: "Two the same forces the third to flip.",
       stage: {
         puzzle: three,
@@ -1076,12 +1123,12 @@ function mamboTutorial() {
     {
       title: "Half and half",
       text: "Every row and every column must have exactly half of each colour. On a 6×6 board that means three of each.",
-      task: "Finish the second row. Fill the two outlined blanks with the first colour so the row has three of each.",
+      task: "Finish the second row. Fill both outlined blanks with the second colour so the row has three of each.",
       doneText: "Three and three: the row is balanced. Columns follow the same rule.",
       stage: {
         puzzle: balance,
         highlight: [8, 9],
-        goal: (board) => board.cells[8] === COLOUR_A && board.cells[9] === COLOUR_A
+        goal: (board) => board.cells[8] === COLOUR_B && board.cells[9] === COLOUR_B
       }
     },
     {
@@ -1093,7 +1140,7 @@ function mamboTutorial() {
     },
     {
       title: "Ready",
-      text: "Bigger Mambo boards use the same three rules. Start from forced flips and half-full lines. If you get stuck, Hint names a sure cell and explains why; Reveal fills one correct cell."
+      text: "Bigger Mambo boards use the same three rules. Finished rows and columns dim a little so you can see what is settled. If you get stuck, Hint names a sure cell and explains why."
     }
   ];
 }

@@ -8,7 +8,7 @@ import { createSegmentedControl, guardTapThrough } from '../../common/ui/compone
 import { formatDate } from '../../common/utils/daily';
 import { formatDuration } from '../../common/utils/stopwatch';
 import { capitalize, createElement } from '../../common/ui/dom';
-import { confirmDifficultyChange, DIFFICULTY_OPTIONS } from './homeScreen';
+import { DIFFICULTY_OPTIONS } from './homeScreen';
 import type { Screen } from './screen';
 
 const TOAST_MS = 4500;
@@ -131,18 +131,13 @@ export function createGameScreen(context: AppContext): Screen {
       ]);
       return;
     }
-    const difficultyControl = createSegmentedControl<Difficulty>('Difficulty', DIFFICULTY_OPTIONS, store.difficulty, async (to) => {
-      if (to === store.difficulty) return;
-      if (!(await confirmDifficultyChange(context, to))) {
-        difficultyControl.setValue(store.difficulty);
-        return;
-      }
-      sheet.close();
-      store.setDifficulty(to);
-      await store.startLevel();
+    // Selection is local until Start — setDifficulty would drop the puzzle in hand.
+    let pendingDifficulty = store.difficulty;
+    const difficultyControl = createSegmentedControl<Difficulty>('Difficulty', DIFFICULTY_OPTIONS, pendingDifficulty, (to) => {
+      pendingDifficulty = to;
     });
     const sheet = context.sheet([
-      createElement('h2', null, 'Puzzle'),
+      createElement('h2', null, 'New puzzle'),
       createElement('div', { class: 'field-label' }, 'Difficulty'),
       difficultyControl.element,
       createElement(
@@ -152,13 +147,24 @@ export function createGameScreen(context: AppContext): Screen {
           'button',
           {
             type: 'button',
-            class: 'btn-quiet',
+            class: 'btn-primary',
+            'aria-label': 'Start puzzle',
             onClick: async () => {
               sheet.close();
-              await newPuzzle();
+              if (store.hasUnsavedProgress()) {
+                const ok = await context.confirm({
+                  title: 'Start a new puzzle?',
+                  body: 'Your unfinished puzzle will be replaced. It will not count as completed.',
+                  confirmLabel: 'New puzzle',
+                  danger: true,
+                });
+                if (!ok) return;
+              }
+              if (pendingDifficulty !== store.difficulty) store.setDifficulty(pendingDifficulty);
+              await store.startLevel();
             },
           },
-          'New puzzle',
+          'Start puzzle',
         ),
       ),
     ]);

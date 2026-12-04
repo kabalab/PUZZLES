@@ -1,8 +1,8 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { r as randomSeed, S as SeededRandom, a as Stopwatch, h as hapticTap, c as createStreakBanner, b as createDailyList, f as formatDuration, d as createPickerRow, e as buildSettingsScreen, g as createToggleRow, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-CHrShrm9.js";
-import { e as emptyStreak, i as isPlainObject, p as parseStreak, a as isIntegerInRange, b as isDateKey, s as shiftDate, d as dailyKey, c as dateKey, l as liveStreak, r as recordFullDay, f as dailySeed, g as registerThemeExtension, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, m as formatDate, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-DQerZJEt.js";
+import { r as randomSeed, S as SeededRandom, a as Stopwatch, h as hapticTap, c as createStreakBanner, b as createDailyList, f as formatDuration, d as createPickerRow, e as buildSettingsScreen, g as createToggleRow, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-Cd9ffoCQ.js";
+import { e as emptyStreak, i as isPlainObject, p as parseStreak, a as isIntegerInRange, b as isDateKey, s as shiftDate, d as dailyKey, c as dateKey, l as liveStreak, r as recordFullDay, f as dailySeed, g as registerThemeExtension, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, m as formatDate, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-DlRwLAiw.js";
 const cellOf = (size, row, col) => row * size + col;
 const rowOf = (size, cell) => cell / size | 0;
 const colOf = (size, cell) => cell % size;
@@ -2525,12 +2525,9 @@ class Store {
     game.cells[cell] = to === "king" ? KING : to === "mark" ? MARK : EMPTY;
     this.edits++;
     if (to === "mark" || to === "empty" && isMarkValue(previous)) hapticTap();
-    if (to === "king") {
-      this.afterKingPlaced(cell);
-      if (isComplete(game)) this.complete(game);
-    } else if (wasKing) {
-      refreshAutoMarks(game, this.data.settings.autoMark);
-    }
+    if (to === "king") this.afterKingPlaced(cell);
+    else if (wasKing) refreshAutoMarks(game, this.data.settings.autoMark);
+    if (isComplete(game)) this.complete(game);
   }
   finishGesture(changed) {
     const game = this.game;
@@ -2590,14 +2587,10 @@ class Store {
     if (outcome === "changed") {
       const next = game.cells[cell];
       if (next === MARK || next === EMPTY && isMarkValue(previous)) hapticTap();
-      if (next === KING) {
-        this.afterKingPlaced(cell);
-        if (isComplete(game)) this.complete(game);
-        else this.persist();
-      } else {
-        if (previous === KING) refreshAutoMarks(game, this.data.settings.autoMark);
-        this.persist();
-      }
+      if (next === KING) this.afterKingPlaced(cell);
+      else if (previous === KING) refreshAutoMarks(game, this.data.settings.autoMark);
+      if (isComplete(game)) this.complete(game);
+      else this.persist();
     }
     this.emit();
   }
@@ -3653,18 +3646,12 @@ function createGameScreen(context) {
       ]);
       return;
     }
-    const difficultyControl = createSegmentedControl("Difficulty", DIFFICULTY_OPTIONS, store.difficulty, async (to) => {
-      if (to === store.difficulty) return;
-      if (!await confirmDifficultyChange(context, to)) {
-        difficultyControl.setValue(store.difficulty);
-        return;
-      }
-      sheet.close();
-      store.setDifficulty(to);
-      await store.startLevel();
+    let pendingDifficulty = store.difficulty;
+    const difficultyControl = createSegmentedControl("Difficulty", DIFFICULTY_OPTIONS, pendingDifficulty, (to) => {
+      pendingDifficulty = to;
     });
     const sheet = context.sheet([
-      createElement("h2", null, "Puzzle"),
+      createElement("h2", null, "New puzzle"),
       createElement("div", { class: "field-label" }, "Difficulty"),
       difficultyControl.element,
       createElement(
@@ -3674,13 +3661,24 @@ function createGameScreen(context) {
           "button",
           {
             type: "button",
-            class: "btn-quiet",
+            class: "btn-primary",
+            "aria-label": "Start puzzle",
             onClick: async () => {
               sheet.close();
-              await newPuzzle();
+              if (store.hasUnsavedProgress()) {
+                const ok = await context.confirm({
+                  title: "Start a new puzzle?",
+                  body: "Your unfinished puzzle will be replaced. It will not count as completed.",
+                  confirmLabel: "New puzzle",
+                  danger: true
+                });
+                if (!ok) return;
+              }
+              if (pendingDifficulty !== store.difficulty) store.setDifficulty(pendingDifficulty);
+              await store.startLevel();
             }
           },
-          "New puzzle"
+          "Start puzzle"
         )
       )
     ]);

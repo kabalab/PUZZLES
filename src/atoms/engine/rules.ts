@@ -188,8 +188,65 @@ export function ruleForce(state: State, emit: ((change: Change) => void) | null)
   return changed;
 }
 
+/**
+ * Connectivity: the graph of corridors that can still carry a bridge must join every atom.
+ * If a corridor is the only possible link between two sides, it cannot stay at 0.
+ */
+export function ruleConnect(state: State, emit: ((change: Change) => void) | null): boolean {
+  const atomCount = state.puzzle.atoms.length;
+  const parent = Array.from({ length: atomCount }, (_, i) => i);
+  const find = (x: number): number => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]!]!;
+      x = parent[x]!;
+    }
+    return x;
+  };
+  const unite = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  const canBridge: number[] = [];
+  for (let c = 0; c < state.domains.length; c++) {
+    const domain = state.domains[c] as number;
+    if ((domain & 6) === 0) continue; // only 0 left (or empty)
+    canBridge.push(c);
+    const corridor = state.puzzle.corridors[c]!;
+    unite(corridor.a, corridor.b);
+  }
+  const root0 = find(0);
+  for (let atom = 1; atom < atomCount; atom++) {
+    if (find(atom) !== root0) {
+      state.failure = { rule: 'connect', cells: [atom] };
+      return true;
+    }
+  }
+
+  let changed = false;
+  for (const c of canBridge) {
+    const domain = state.domains[c] as number;
+    if ((domain & 1) === 0) continue; // already cannot be 0
+    if (state.valueOf(c) !== null) continue;
+    // Rebuild components without this corridor
+    for (let i = 0; i < atomCount; i++) parent[i] = i;
+    for (const other of canBridge) {
+      if (other === c) continue;
+      const corridor = state.puzzle.corridors[other]!;
+      unite(corridor.a, corridor.b);
+    }
+    const corridor = state.puzzle.corridors[c]!;
+    if (find(corridor.a) === find(corridor.b)) continue;
+    // Only link between the two sides — must carry at least one bridge
+    if (narrow(state, c, domain & 6, 'connect', [corridor.a, corridor.b], emit)) changed = true;
+    if (state.failure) return changed;
+  }
+  return changed;
+}
+
 export const STAGE_0_RULES: readonly Rule[] = [ruleCross, ruleDegree, ruleForce];
-export const STAGE_1_RULES: readonly Rule[] = STAGE_0_RULES;
+export const STAGE_1_RULES: readonly Rule[] = [ruleCross, ruleDegree, ruleForce, ruleConnect];
 
 export function propagate(state: State, rules: readonly Rule[] = STAGE_1_RULES): boolean {
   for (let guard = 0; guard < 400; guard++) {

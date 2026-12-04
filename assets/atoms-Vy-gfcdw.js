@@ -1,9 +1,9 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, m as mountGame } from "./mountGame-CcaOvu3o.js";
-import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-DQerZJEt.js";
-import { S as SeededRandom, h as hapticTap, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-CHrShrm9.js";
+import { i as isDifficulty, m as mountGame } from "./mountGame-ByytSXYx.js";
+import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-DlRwLAiw.js";
+import { S as SeededRandom, h as hapticTap, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-Cd9ffoCQ.js";
 const cellRow = (cell, size) => Math.floor(cell / size);
 const cellCol = (cell, size) => cell % size;
 const cellAt = (row, col, size) => row * size + col;
@@ -238,8 +238,56 @@ function ruleForce(state, emit) {
   }
   return changed;
 }
+function ruleConnect(state, emit) {
+  const atomCount = state.puzzle.atoms.length;
+  const parent = Array.from({ length: atomCount }, (_, i) => i);
+  const find = (x) => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  };
+  const unite = (a, b) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+  const canBridge = [];
+  for (let c = 0; c < state.domains.length; c++) {
+    const domain = state.domains[c];
+    if ((domain & 6) === 0) continue;
+    canBridge.push(c);
+    const corridor = state.puzzle.corridors[c];
+    unite(corridor.a, corridor.b);
+  }
+  const root0 = find(0);
+  for (let atom = 1; atom < atomCount; atom++) {
+    if (find(atom) !== root0) {
+      state.failure = { rule: "connect", cells: [atom] };
+      return true;
+    }
+  }
+  let changed = false;
+  for (const c of canBridge) {
+    const domain = state.domains[c];
+    if ((domain & 1) === 0) continue;
+    if (state.valueOf(c) !== null) continue;
+    for (let i = 0; i < atomCount; i++) parent[i] = i;
+    for (const other of canBridge) {
+      if (other === c) continue;
+      const corridor2 = state.puzzle.corridors[other];
+      unite(corridor2.a, corridor2.b);
+    }
+    const corridor = state.puzzle.corridors[c];
+    if (find(corridor.a) === find(corridor.b)) continue;
+    if (narrow(state, c, domain & 6, "connect", [corridor.a, corridor.b], emit)) changed = true;
+    if (state.failure) return changed;
+  }
+  return changed;
+}
 const STAGE_0_RULES = [ruleCross, ruleDegree, ruleForce];
-const STAGE_1_RULES = STAGE_0_RULES;
+const STAGE_1_RULES = [ruleCross, ruleDegree, ruleForce, ruleConnect];
 function propagate(state, rules = STAGE_1_RULES) {
   for (let guard = 0; guard < 400; guard++) {
     let changed = false;
@@ -297,7 +345,7 @@ function satisfiesRules(puzzle, bridges) {
   return isConnected(puzzle, bridges);
 }
 const isSolved = (puzzle, board) => satisfiesRules(puzzle, board.bridges);
-function corridorHintId(puzzle, corridor) {
+function corridorHintId$1(puzzle, corridor) {
   return puzzle.atoms.length + corridor;
 }
 function findConflicts(puzzle, board) {
@@ -307,8 +355,8 @@ function findConflicts(puzzle, board) {
     if (board.bridges[c] <= 0) continue;
     for (const other of crossings[c]) {
       if (board.bridges[other] > 0) {
-        bad.add(corridorHintId(puzzle, c));
-        bad.add(corridorHintId(puzzle, other));
+        bad.add(corridorHintId$1(puzzle, c));
+        bad.add(corridorHintId$1(puzzle, other));
       }
     }
   }
@@ -321,7 +369,7 @@ function findWrongCells(puzzle, board) {
   const wrong = [];
   for (let c = 0; c < board.bridges.length; c++) {
     const value = board.bridges[c];
-    if (value !== 0 && value !== puzzle.solution[c]) wrong.push(corridorHintId(puzzle, c));
+    if (value !== 0 && value !== puzzle.solution[c]) wrong.push(corridorHintId$1(puzzle, c));
   }
   return wrong;
 }
@@ -449,43 +497,93 @@ function finish(result, state, puzzle) {
   return result;
 }
 const TIERS = {
-  easy: { removeWith: 0, needs: (result) => result.stage <= 1 && result.probes === 0 },
-  medium: { removeWith: 2, needs: (result) => result.stage >= 1 && result.probes <= 20 },
-  hard: { removeWith: 2, needs: (result) => result.stage >= 2 && result.probes >= 4 && result.probes < 50 },
-  expert: { removeWith: 3, needs: (result) => result.stage >= 2 && result.probes + result.deepProbes >= 20 }
+  easy: {
+    removeWith: 0,
+    needs: (result) => result.stage <= 1 && result.probes === 0,
+    acceptSoft: (puzzle, result) => puzzle.atoms.length >= 5 && isSpreadOut(puzzle) && result.solved && result.stage <= 1
+  },
+  medium: {
+    removeWith: 2,
+    needs: (result) => result.stage >= 1,
+    acceptSoft: (puzzle, result) => puzzle.atoms.length >= 8 && isSpreadOut(puzzle) && result.solved && result.stage >= 1
+  },
+  hard: {
+    removeWith: 2,
+    needs: (result) => result.solved && result.stage >= 1,
+    acceptSoft: (puzzle, result) => puzzle.atoms.length >= ATOM_COUNTS.hard.min && isSpreadOut(puzzle) && result.solved && result.stage >= 1
+  },
+  expert: {
+    removeWith: 3,
+    needs: (result) => result.solved && (result.stage >= 2 || result.probes >= 1 || result.deepProbes >= 1),
+    acceptSoft: (puzzle, result) => puzzle.atoms.length >= ATOM_COUNTS.expert.min && isSpreadOut(puzzle) && result.solved && (result.stage >= 2 || result.probes >= 1 || result.deepProbes >= 1)
+  }
 };
-function placeAtoms(random, size, count) {
+function isSpreadOut(puzzle) {
+  if (puzzle.atoms.length < 5) return false;
+  const rows = new Set(puzzle.atoms.map((atom) => cellRow(atom.cell, puzzle.n)));
+  const cols = new Set(puzzle.atoms.map((atom) => cellCol(atom.cell, puzzle.n)));
+  const minSpan = puzzle.difficulty === "expert" ? 4 : puzzle.difficulty === "hard" ? 4 : 3;
+  return rows.size >= minSpan && cols.size >= minSpan;
+}
+function meetsCount(puzzle) {
+  return puzzle.atoms.length >= ATOM_COUNTS[puzzle.difficulty].min;
+}
+function canOccupy(occupied, cell, size) {
+  const row = cellRow(cell, size);
+  const col = cellCol(cell, size);
+  for (const [dr, dc] of [
+    [0, 0],
+    [0, 1],
+    [0, -1],
+    [1, 0],
+    [-1, 0]
+  ]) {
+    const r = row + dr;
+    const c = col + dc;
+    if (r < 0 || c < 0 || r >= size || c >= size) continue;
+    if (occupied.has(cellAt(r, c, size))) return false;
+  }
+  return true;
+}
+function placeAtoms(random, size, count, minSpan) {
   const cells = [];
   const occupied = /* @__PURE__ */ new Set();
-  const candidates = [...Array(size * size).keys()];
-  random.shuffle(candidates);
-  for (const cell of candidates) {
+  const rowCount = Math.min(size, Math.max(minSpan, Math.ceil(Math.sqrt(count)) + random.nextInt(2)));
+  const colCount = Math.min(size, Math.max(minSpan, Math.ceil(count / rowCount) + random.nextInt(2)));
+  const rowPool = [...Array(size).keys()];
+  const colPool = [...Array(size).keys()];
+  random.shuffle(rowPool);
+  random.shuffle(colPool);
+  const rows = rowPool.slice(0, rowCount).sort((a, b) => a - b);
+  const cols = colPool.slice(0, colCount).sort((a, b) => a - b);
+  const slots = [];
+  for (const r of rows) {
+    for (const c of cols) slots.push(cellAt(r, c, size));
+  }
+  random.shuffle(slots);
+  for (const cell of slots) {
     if (cells.length >= count) break;
-    const row = cellRow(cell, size);
-    const col = cellCol(cell, size);
-    let ok = true;
-    for (const [dr, dc] of [
-      [0, 0],
-      [0, 1],
-      [0, -1],
-      [1, 0],
-      [-1, 0]
-    ]) {
-      const r = row + dr;
-      const c = col + dc;
-      if (r < 0 || c < 0 || r >= size || c >= size) continue;
-      if (occupied.has(cellAt(r, c, size))) {
-        ok = false;
-        break;
-      }
-    }
-    if (!ok) continue;
+    if (!canOccupy(occupied, cell, size)) continue;
     cells.push(cell);
     occupied.add(cell);
   }
-  return cells.length >= count ? cells : null;
+  if (cells.length < count) {
+    const rest = [...Array(size * size).keys()];
+    random.shuffle(rest);
+    for (const cell of rest) {
+      if (cells.length >= count) break;
+      if (!canOccupy(occupied, cell, size)) continue;
+      cells.push(cell);
+      occupied.add(cell);
+    }
+  }
+  if (cells.length < count) return null;
+  const usedRows = new Set(cells.map((cell) => cellRow(cell, size)));
+  const usedCols = new Set(cells.map((cell) => cellCol(cell, size)));
+  if (usedRows.size < minSpan || usedCols.size < minSpan) return null;
+  return cells;
 }
-function buildBridgePlan(random, corridors, atomCount) {
+function buildBridgePlan(random, corridors, atomCount, extras, doubleChance = 0.45) {
   if (corridors.length === 0) return null;
   const bridges = new Array(corridors.length).fill(0);
   const order = [...Array(corridors.length).keys()];
@@ -505,18 +603,18 @@ function buildBridgePlan(random, corridors, atomCount) {
     parent[rb] = ra;
     return true;
   };
+  const wouldCross = (index) => {
+    const corridor = corridors[index];
+    for (let other = 0; other < corridors.length; other++) {
+      if (bridges[other] > 0 && corridorsCross(corridor, corridors[other])) return true;
+    }
+    return false;
+  };
   let edges = 0;
   for (const index of order) {
     if (edges >= atomCount - 1) break;
+    if (wouldCross(index)) continue;
     const corridor = corridors[index];
-    let crosses = false;
-    for (let other = 0; other < corridors.length; other++) {
-      if (bridges[other] > 0 && corridorsCross(corridor, corridors[other])) {
-        crosses = true;
-        break;
-      }
-    }
-    if (crosses) continue;
     if (unite(corridor.a, corridor.b)) {
       bridges[index] = 1;
       edges++;
@@ -524,22 +622,17 @@ function buildBridgePlan(random, corridors, atomCount) {
   }
   if (edges < atomCount - 1) return null;
   random.shuffle(order);
+  let added = 0;
   for (const index of order) {
     if (bridges[index] > 0) {
-      if (random.chance(0.25)) bridges[index] = 2;
+      if (random.chance(doubleChance)) bridges[index] = 2;
       continue;
     }
-    if (!random.chance(0.2)) continue;
-    const corridor = corridors[index];
-    let crosses = false;
-    for (let other = 0; other < corridors.length; other++) {
-      if (bridges[other] > 0 && corridorsCross(corridor, corridors[other])) {
-        crosses = true;
-        break;
-      }
-    }
-    if (crosses) continue;
-    bridges[index] = random.chance(0.3) ? 2 : 1;
+    if (added >= extras) continue;
+    if (!random.chance(0.6)) continue;
+    if (wouldCross(index)) continue;
+    bridges[index] = random.chance(Math.max(0.45, doubleChance)) ? 2 : 1;
+    added++;
   }
   return bridges;
 }
@@ -563,11 +656,16 @@ function puzzleFromPlan(size, cells, corridors, bridges, difficulty, seed, score
     score
   };
 }
-function buildPuzzle(difficulty, seed, random) {
+function isUnique(puzzle) {
+  const unique = solvePuzzle(puzzle, 2);
+  return !unique.gaveUp && unique.solutions.length === 1 && unique.solutions[0].every((value, i) => value === puzzle.solution[i]);
+}
+function tryBuild(difficulty, seed, random) {
   const size = SIZES[difficulty];
   const range = ATOM_COUNTS[difficulty];
   const count = range.min + random.nextInt(range.max - range.min + 1);
-  const cells = placeAtoms(random, size, count);
+  const minSpan = difficulty === "easy" || difficulty === "medium" ? 3 : 4;
+  const cells = placeAtoms(random, size, count, minSpan);
   if (!cells) {
     return null;
   }
@@ -576,7 +674,9 @@ function buildPuzzle(difficulty, seed, random) {
   if (corridors.length < count - 1) {
     return null;
   }
-  const bridges = buildBridgePlan(random, corridors, count);
+  const extras = difficulty === "easy" ? 2 : difficulty === "medium" ? 4 : difficulty === "hard" ? 7 : 10;
+  const doubleChance = difficulty === "expert" ? 0.7 : difficulty === "hard" ? 0.6 : 0.4;
+  const bridges = buildBridgePlan(random, corridors, count, extras, doubleChance);
   if (!bridges) {
     return null;
   }
@@ -587,47 +687,232 @@ function buildPuzzle(difficulty, seed, random) {
   if (draft.atoms.some((atom) => atom.need < 1 || atom.need > 8)) {
     return null;
   }
-  const unique = solvePuzzle(draft, 2);
-  if (unique.gaveUp || unique.solutions.length !== 1) {
+  if (!isSpreadOut(draft) || !meetsCount(draft)) {
+    return null;
+  }
+  if (!isUnique(draft)) {
     return null;
   }
   const tier = TIERS[difficulty];
   const result = grade(draft, 3);
-  if (!result.solved) {
-    if (difficulty === "easy" || difficulty === "medium") {
-      draft.score = result.score || unique.nodes;
-      return draft;
-    }
-    return null;
+  draft.score = result.score || 1;
+  if (result.solved && tier.needs(result) || tier.acceptSoft(draft, result)) {
+    return draft;
   }
-  if (!tier.needs(result) && difficulty !== "easy") {
-    if (difficulty === "medium" && result.solved) {
-      draft.score = result.score;
-      return draft;
+  if (difficulty === "hard" || difficulty === "expert") {
+    const hardened = hardenPuzzle(draft, random.fork(), tier);
+    if (hardened) {
+      return hardened;
     }
-    return null;
   }
-  draft.score = result.score;
-  return draft;
+  return null;
 }
-function generateAtomsPuzzle(difficulty, seed, _variant = "classic") {
-  const root = new SeededRandom(mixSeed("atoms", difficulty, seed));
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const puzzle = buildPuzzle(difficulty, seed, root.fork());
-    if (puzzle) return puzzle;
+function hardenPuzzle(puzzle, random, tier) {
+  const bridges = puzzle.solution.slice();
+  const open = bridges.map((value, index) => value === 0 ? index : -1).filter((index) => index >= 0);
+  random.shuffle(open);
+  let current = puzzle;
+  for (const index of open) {
+    for (const value of [1, 2]) {
+      const trialBridges = bridges.slice();
+      trialBridges[index] = value;
+      const corridor = puzzle.corridors[index];
+      let crosses = false;
+      for (let other = 0; other < puzzle.corridors.length; other++) {
+        if (trialBridges[other] > 0 && other !== index && corridorsCross(corridor, puzzle.corridors[other])) {
+          crosses = true;
+          break;
+        }
+      }
+      if (crosses) continue;
+      const trial = puzzleFromPlan(puzzle.n, puzzle.atoms.map((atom) => atom.cell), puzzle.corridors, trialBridges, puzzle.difficulty, puzzle.seed, 0);
+      if (!satisfiesRules(trial, trialBridges)) continue;
+      if (trial.atoms.some((atom) => atom.need < 1 || atom.need > 8)) continue;
+      if (!isUnique(trial)) continue;
+      const result = grade(trial, 3);
+      trial.score = result.score;
+      if (tier.needs(result) || tier.acceptSoft(trial, result)) return trial;
+      if (result.score > current.score) {
+        current = trial;
+        bridges[index] = value;
+      }
+      break;
+    }
   }
+  const finalGrade = grade(current, 3);
+  return tier.needs(finalGrade) || tier.acceptSoft(current, finalGrade) ? current : null;
+}
+function considerCandidate(difficulty, seed, cells, random, best) {
+  const tier = TIERS[difficulty];
   const size = SIZES[difficulty];
-  const inset = Math.max(1, Math.floor(size / 5));
-  const far = size - 1 - inset;
-  const cells = [cellAt(inset, inset, size), cellAt(inset, far, size), cellAt(far, inset, size), cellAt(far, far, size)];
+  if (cells.length < ATOM_COUNTS[difficulty].min) return null;
   const stub = cells.map((cell) => ({ cell, need: 1 }));
   const corridors = buildCorridors(size, stub);
-  const wanted = /* @__PURE__ */ new Set(["0-1", "0-2", "1-3", "2-3"]);
-  const bridges = corridors.map((corridor) => {
-    const key = `${Math.min(corridor.a, corridor.b)}-${Math.max(corridor.a, corridor.b)}`;
-    return wanted.has(key) ? 1 : 0;
-  });
-  return puzzleFromPlan(size, cells, corridors, bridges, difficulty, seed, 0);
+  const extras = Math.max(5, Math.floor(cells.length / 2));
+  const doubleChance = difficulty === "expert" ? 0.75 : difficulty === "hard" ? 0.65 : 0.45;
+  const bridges = buildBridgePlan(random, corridors, cells.length, extras, doubleChance);
+  if (!bridges) return null;
+  const puzzle = puzzleFromPlan(size, cells, corridors, bridges, difficulty, seed, 0);
+  if (!satisfiesRules(puzzle, bridges)) return null;
+  if (puzzle.atoms.some((atom) => atom.need < 1 || atom.need > 8)) return null;
+  if (!isSpreadOut(puzzle) || !meetsCount(puzzle) || !isUnique(puzzle)) return null;
+  const result = grade(puzzle, 3);
+  puzzle.score = result.score;
+  if (tier.needs(result) || tier.acceptSoft(puzzle, result)) return puzzle;
+  if (!best.puzzle || puzzle.score > best.puzzle.score) best.puzzle = puzzle;
+  return null;
+}
+function latticeFallback(difficulty, seed, random) {
+  const size = SIZES[difficulty];
+  const range = ATOM_COUNTS[difficulty];
+  const wantRows = difficulty === "hard" ? 4 : difficulty === "expert" ? 5 : 3;
+  const wantCols = difficulty === "hard" ? 4 : difficulty === "expert" ? 5 : 4;
+  const best = { puzzle: null };
+  for (let attempt = 0; attempt < 220; attempt++) {
+    const cells2 = [];
+    const rowStep = Math.max(2, Math.floor((size - 1) / Math.max(2, wantRows - 1)));
+    const colStep = Math.max(2, Math.floor((size - 1) / Math.max(2, wantCols - 1)));
+    const rowStart = random.nextInt(Math.max(1, Math.min(2, size - 1)));
+    const colStart = random.nextInt(Math.max(1, Math.min(2, size - 1)));
+    for (let r = rowStart; r < size; r += rowStep) {
+      for (let c = colStart; c < size; c += colStep) {
+        if (random.chance(0.08)) continue;
+        cells2.push(cellAt(r, c, size));
+      }
+    }
+    random.shuffle(cells2);
+    if (cells2.length < range.min) continue;
+    const trimmed = cells2.slice(0, Math.min(cells2.length, range.max));
+    const rows = new Set(trimmed.map((cell) => cellRow(cell, size)));
+    const cols = new Set(trimmed.map((cell) => cellCol(cell, size)));
+    if (rows.size < 3 || cols.size < 3) continue;
+    const hit = considerCandidate(difficulty, seed, trimmed, random.fork(), best);
+    if (hit) return hit;
+  }
+  const baseCells = [];
+  const gridRows = difficulty === "expert" ? 4 : difficulty === "hard" ? 4 : 3;
+  const gridCols = difficulty === "expert" ? 5 : difficulty === "hard" ? 4 : 3;
+  const rowGap = Math.max(2, Math.floor((size - 1) / (gridRows - 1)));
+  const colGap = Math.max(2, Math.floor((size - 1) / (gridCols - 1)));
+  for (let r = 1; r < size && baseCells.length < range.max; r += rowGap) {
+    for (let c = 1; c < size && baseCells.length < range.max; c += colGap) {
+      baseCells.push(cellAt(r, c, size));
+    }
+  }
+  const occupied = new Set(baseCells);
+  const open = [...Array(size * size).keys()];
+  random.shuffle(open);
+  for (const cell of open) {
+    if (baseCells.length >= range.min) break;
+    if (occupied.has(cell)) continue;
+    const row = cellRow(cell, size);
+    const col = cellCol(cell, size);
+    const blocked = [
+      [0, 1],
+      [0, -1],
+      [1, 0],
+      [-1, 0]
+    ].some(([dr, dc]) => occupied.has(cellAt(row + dr, col + dc, size)));
+    if (blocked) continue;
+    baseCells.push(cell);
+    occupied.add(cell);
+  }
+  for (let attempt = 0; attempt < 160; attempt++) {
+    const hit = considerCandidate(difficulty, seed, baseCells.slice(), random.fork(), best);
+    if (hit) return hit;
+  }
+  const minSpan = difficulty === "easy" || difficulty === "medium" ? 3 : 4;
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const count = range.min + random.nextInt(range.max - range.min + 1);
+    const cells2 = placeAtoms(random.fork(), size, count, minSpan);
+    if (!cells2) continue;
+    const hit = considerCandidate(difficulty, seed, cells2, random.fork(), best);
+    if (hit) return hit;
+  }
+  for (let attempt = 0; attempt < 800; attempt++) {
+    const count = range.min + random.nextInt(range.max - range.min + 1);
+    const cells2 = placeAtoms(random.fork(), size, count, minSpan);
+    if (!cells2) continue;
+    const draftHit = considerCandidate(difficulty, seed, cells2, random.fork(), best);
+    if (draftHit) return draftHit;
+    if (best.puzzle) {
+      const hardened = hardenPuzzle(best.puzzle, random.fork(), TIERS[difficulty]);
+      if (hardened) return hardened;
+    }
+  }
+  if (best.puzzle && isUnique(best.puzzle)) {
+    const hardened = hardenPuzzle(best.puzzle, random.fork(), TIERS[difficulty]);
+    if (hardened) return hardened;
+    const result = grade(best.puzzle, 3);
+    if (TIERS[difficulty].acceptSoft(best.puzzle, result) || TIERS[difficulty].needs(result)) return best.puzzle;
+  }
+  for (let attempt = 0; attempt < 2e3; attempt++) {
+    const count = range.min + random.nextInt(range.max - range.min + 1);
+    const cells2 = placeAtoms(random.fork(), size, count, minSpan);
+    if (!cells2) continue;
+    const hit = considerCandidate(difficulty, seed, cells2, random.fork(), best);
+    if (hit) return hit;
+    if (best.puzzle && isUnique(best.puzzle)) {
+      const hardened = hardenPuzzle(best.puzzle, random.fork(), TIERS[difficulty]);
+      if (hardened) return hardened;
+    }
+  }
+  if (best.puzzle && isUnique(best.puzzle) && meetsCount(best.puzzle) && isSpreadOut(best.puzzle)) {
+    return best.puzzle;
+  }
+  const cells = baseCells.slice(0, Math.max(range.min, Math.min(baseCells.length, range.max)));
+  const stub = cells.map((cell) => ({ cell, need: 1 }));
+  const corridors = buildCorridors(size, stub);
+  let bridges = buildBridgePlan(random, corridors, cells.length, 0, 0);
+  if (!bridges) {
+    bridges = new Array(corridors.length).fill(0);
+    const parent = Array.from({ length: cells.length }, (_, i) => i);
+    const find = (x) => {
+      while (parent[x] !== x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+      }
+      return x;
+    };
+    for (let i = 0; i < corridors.length; i++) {
+      const corridor = corridors[i];
+      const ra = find(corridor.a);
+      const rb = find(corridor.b);
+      if (ra === rb) continue;
+      parent[rb] = ra;
+      bridges[i] = 1;
+    }
+  }
+  bridges = bridges.map((value) => value > 0 ? 1 : 0);
+  let puzzle = puzzleFromPlan(size, cells, corridors, bridges, difficulty, seed, 0);
+  if (isUnique(puzzle) && satisfiesRules(puzzle, bridges)) {
+    const hardened = hardenPuzzle(puzzle, random.fork(), TIERS[difficulty]);
+    if (hardened) return hardened;
+    puzzle.score = grade(puzzle, 3).score;
+    return puzzle;
+  }
+  if (best.puzzle && isUnique(best.puzzle)) return best.puzzle;
+  puzzle.score = grade(puzzle, 3).score;
+  return puzzle;
+}
+function generateAtomsPuzzle(difficulty, seed, _variant = "classic") {
+  const root = new SeededRandom(mixSeed("atoms", "v4", difficulty, seed));
+  const tier = TIERS[difficulty];
+  let soft = null;
+  const attempts = difficulty === "expert" ? 700 : difficulty === "hard" ? 550 : 280;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const puzzle = tryBuild(difficulty, seed, root.fork());
+    if (!puzzle) continue;
+    const result = grade(puzzle, 3);
+    if (result.solved && tier.needs(result)) return puzzle;
+    if (tier.acceptSoft(puzzle, result)) soft = soft ?? puzzle;
+    if (difficulty === "easy" || difficulty === "medium") return puzzle;
+  }
+  if (soft && meetsCount(soft) && isSpreadOut(soft) && isUnique(soft)) {
+    const result = grade(soft, 3);
+    if (tier.acceptSoft(soft, result) || tier.needs(result)) return soft;
+  }
+  return latticeFallback(difficulty, seed, root.fork());
 }
 function settledValue(domain) {
   if (domain === 1) return 0;
@@ -693,9 +978,9 @@ function atomsHint(puzzle, board) {
       return {
         text: explain(puzzle, pick),
         tone: "info",
-        targets: [corridorHintId(puzzle, pick.corridor)],
+        targets: [corridorHintId$1(puzzle, pick.corridor)],
         related: pick.change.reasonAtoms,
-        answer: { cell: corridorHintId(puzzle, pick.corridor), value: "ink" }
+        answer: { cell: corridorHintId$1(puzzle, pick.corridor), value: "ink" }
       };
     }
   }
@@ -709,9 +994,9 @@ function atomsHint(puzzle, board) {
         return {
           text: `If the link between ${atomName(puzzle.corridors[corridor2].a)} and ${atomName(puzzle.corridors[corridor2].b)} were ${value}, a rule would break. It must be ${answer}.`,
           tone: "info",
-          targets: [corridorHintId(puzzle, corridor2)],
+          targets: [corridorHintId$1(puzzle, corridor2)],
           related: trial.failure?.cells.slice(0, 4) ?? [],
-          answer: { cell: corridorHintId(puzzle, corridor2), value: "ink" }
+          answer: { cell: corridorHintId$1(puzzle, corridor2), value: "ink" }
         };
       }
     }
@@ -722,7 +1007,7 @@ function atomsHint(puzzle, board) {
   return {
     text: `Look at the link between ${atomName(corridor.a)} at ${cellName(puzzle.atoms[corridor.a].cell, puzzle.n)} and ${atomName(corridor.b)}. It needs a longer chain of thought.`,
     tone: "info",
-    targets: [corridorHintId(puzzle, open)],
+    targets: [corridorHintId$1(puzzle, open)],
     related: [corridor.a, corridor.b]
   };
 }
@@ -731,14 +1016,14 @@ function atomsReveal(puzzle, board) {
     if (board.bridges[c] !== 0 && board.bridges[c] !== puzzle.solution[c]) {
       const bridges = board.bridges.slice();
       bridges[c] = puzzle.solution[c];
-      return { board: { bridges }, cells: [corridorHintId(puzzle, c)] };
+      return { board: { bridges }, cells: [corridorHintId$1(puzzle, c)] };
     }
   }
   for (let c = 0; c < board.bridges.length; c++) {
     if (board.bridges[c] !== puzzle.solution[c]) {
       const bridges = board.bridges.slice();
       bridges[c] = puzzle.solution[c];
-      return { board: { bridges }, cells: [corridorHintId(puzzle, c)] };
+      return { board: { bridges }, cells: [corridorHintId$1(puzzle, c)] };
     }
   }
   return null;
@@ -902,10 +1187,14 @@ function createAtomsBoardView(host) {
   let size = 0;
   let current = null;
   let pointerAtom = null;
+  let previousBridges = [];
+  let previousFull = /* @__PURE__ */ new Set();
   const buildKey = (puzzle, dots) => `${puzzle.seed}|${puzzle.n}|${puzzle.atoms.map((a) => `${a.cell}:${a.need}`).join(",")}|${dots}`;
   const centre = (cell) => [cellCol(cell, size) + 0.5, cellRow(cell, size) + 0.5];
   function build(puzzle, dots) {
     size = puzzle.n;
+    previousBridges = [];
+    previousFull = /* @__PURE__ */ new Set();
     svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
     layers.grid.replaceChildren();
     layers.hit.replaceChildren();
@@ -941,6 +1230,7 @@ function createAtomsBoardView(host) {
     const related = new Set(render.hint?.related ?? []);
     const hintOn = !!render.hint;
     const flash = new Set(render.revealedCells);
+    const nextFull = /* @__PURE__ */ new Set();
     layers.bridges.replaceChildren();
     puzzle.corridors.forEach((corridor, index) => {
       const value = board.bridges[index];
@@ -948,43 +1238,55 @@ function createAtomsBoardView(host) {
       const [ax, ay] = centre(puzzle.atoms[corridor.a].cell);
       const [bx, by] = centre(puzzle.atoms[corridor.b].cell);
       const id = atomOffset + index;
+      const prev = previousBridges[index] ?? 0;
       const classes = ["at-bridge"];
+      if (prev < value) classes.push(prev === 0 ? "at-bridge-draw" : "at-bridge-grow");
       if (bad.has(id) || wrong.has(id)) classes.push("conflict");
       if (targets.has(id)) classes.push("target");
       else if (related.has(id)) classes.push("related");
       if (hintOn && !targets.has(id) && !related.has(id)) classes.push("dim");
       if (flash.has(id)) classes.push("reveal-flash");
+      const length = Math.hypot(bx - ax, by - ay) || 1;
+      const addLine = (x1, y1, x2, y2) => {
+        const line = svgNode("line", { x1, y1, x2, y2 }, classes.join(" "));
+        line.style.setProperty("--at-len", String(length));
+        layers.bridges.append(line);
+      };
       if (value === 1) {
-        layers.bridges.append(svgNode("line", { x1: ax, y1: ay, x2: bx, y2: by }, classes.join(" ")));
+        addLine(ax, ay, bx, by);
       } else {
         const dx = bx - ax;
         const dy = by - ay;
-        const len = Math.hypot(dx, dy) || 1;
-        const ox = -dy / len * 0.08;
-        const oy = dx / len * 0.08;
-        layers.bridges.append(
-          svgNode("line", { x1: ax + ox, y1: ay + oy, x2: bx + ox, y2: by + oy }, classes.join(" ")),
-          svgNode("line", { x1: ax - ox, y1: ay - oy, x2: bx - ox, y2: by - oy }, classes.join(" "))
-        );
+        const ox = -dy / length * 0.08;
+        const oy = dx / length * 0.08;
+        addLine(ax + ox, ay + oy, bx + ox, by + oy);
+        addLine(ax - ox, ay - oy, bx - ox, by - oy);
       }
     });
     layers.atoms.replaceChildren();
     puzzle.atoms.forEach((atom, index) => {
       const [x, y] = centre(atom.cell);
       const degree = degreeOf(puzzle, board.bridges, index);
+      const full = degree === atom.need;
+      if (full) nextFull.add(index);
       const classes = ["at-atom"];
-      if (degree === atom.need) classes.push("full");
+      if (full) classes.push("full");
+      if (full && !previousFull.has(index)) classes.push("at-atom-pop");
+      if (degree > atom.need) classes.push("over");
       if (bad.has(index)) classes.push("conflict");
       if (targets.has(index)) classes.push("target");
       else if (related.has(index)) classes.push("related");
       if (hintOn && !targets.has(index) && !related.has(index)) classes.push("dim");
       const group = svgNode("g", {}, classes.join(" "));
+      if (full) group.append(svgNode("circle", { cx: x, cy: y, r: 0.4 }, "at-atom-ring"));
       group.append(svgNode("circle", { cx: x, cy: y, r: 0.32, "data-a": index }, "at-atom-disk"));
       const label = svgNode("text", { x, y: y + 0.08, "text-anchor": "middle" }, "at-atom-label");
       label.textContent = String(atom.need);
       group.append(label);
       layers.atoms.append(group);
     });
+    previousBridges = board.bridges.slice();
+    previousFull = nextFull;
   }
   function setBridge(corridor, value) {
     const bridges = host.board().bridges.slice();
@@ -1135,6 +1437,9 @@ function withBridges(puzzle, pairs) {
   }
   return { bridges };
 }
+function corridorHintId(puzzle, corridor) {
+  return puzzle.atoms.length + corridor;
+}
 function atomsTutorial() {
   const square = puzzleFrom(
     5,
@@ -1150,6 +1455,10 @@ function atomsTutorial() {
   );
   const crossVertical = corridorIndex(plus, 0, 3);
   const crossHorizontal = corridorIndex(plus, 1, 2);
+  const crossBoard = crossVertical >= 0 && crossHorizontal >= 0 ? withBridges(plus, [
+    [0, 3, 1],
+    [1, 2, 1]
+  ]) : atomsDefinition.newBoard(plus);
   return [
     {
       title: "Atoms and bridges",
@@ -1158,14 +1467,14 @@ function atomsTutorial() {
       doneText: "One bridge on that link. Tap again for a double, and again to clear.",
       stage: {
         puzzle: square,
-        highlight: firstLink >= 0 ? [square.atoms.length + firstLink] : void 0,
+        highlight: firstLink >= 0 ? [corridorHintId(square, firstLink)] : void 0,
         related: [0, 1],
         goal: (board) => firstLink >= 0 && board.bridges[firstLink] >= 1
       }
     },
     {
       title: "Match the numbers",
-      text: "When every atom has exactly as many bridge ends as its number, and the bridges form one connected network, the puzzle is solved. Bridges never cross.",
+      text: "When every atom has exactly as many bridge ends as its number, and the bridges form one connected network, the puzzle is solved.",
       task: "Finish this square: one single bridge on each of the four sides.",
       doneText: "Each atom needs 2, and the four sides give them that — one network.",
       stage: {
@@ -1180,22 +1489,24 @@ function atomsTutorial() {
       doneText: "A double bridge counts as two for each atom.",
       stage: {
         puzzle: pair,
-        highlight: pair.corridors.length > 0 ? [pair.atoms.length] : void 0,
+        highlight: pair.corridors.length > 0 ? [corridorHintId(pair, 0)] : void 0,
         related: [0, 1],
         goal: (board) => board.bridges.some((value) => value === 2)
       }
     },
     {
-      title: "No crossing",
-      text: "Bridges may not cross. On this plus shape, a north–south bridge through the middle would cross an east–west one. Connect around the outside instead.",
-      task: "Link the four atoms into one loop around the centre. Do not use both middle crossings.",
-      doneText: "One network, no crosses: that is a solved Atoms board.",
+      title: "Bridges never cross",
+      text: "Two bridges that pass through the same empty cell are crossing — that is illegal and those links turn red. The north–south and east–west bridges through the middle already cross.",
+      task: "Clear both red middle bridges (tap each until empty). Then draw the four outer bridges around the centre instead.",
+      doneText: "Around the outside works; through the middle crosses. That is the rule.",
       stage: {
         puzzle: plus,
+        board: crossBoard,
+        highlight: crossVertical >= 0 && crossHorizontal >= 0 ? [corridorHintId(plus, crossVertical), corridorHintId(plus, crossHorizontal)] : void 0,
+        related: [0, 1, 2, 3],
         goal: (board, puzzle) => {
-          if (crossVertical >= 0 && board.bridges[crossVertical] > 0 && crossHorizontal >= 0 && board.bridges[crossHorizontal] > 0) {
-            return false;
-          }
+          if (crossVertical >= 0 && board.bridges[crossVertical] > 0) return false;
+          if (crossHorizontal >= 0 && board.bridges[crossHorizontal] > 0) return false;
           return atomsDefinition.isSolved(puzzle, board);
         }
       }
@@ -1298,7 +1609,7 @@ const atomsUi = {
 };
 function WorkerWrapper(options) {
   return new Worker(
-    "" + new URL("generator.worker-gYHSs3fZ.js", import.meta.url).href,
+    "" + new URL("generator.worker-BAUrZ4eb.js", import.meta.url).href,
     {
       name: options?.name
     }

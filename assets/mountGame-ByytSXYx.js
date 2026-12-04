@@ -1,8 +1,8 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { e as emptyStreak, i as isPlainObject, p as parseStreak, c as dateKey, a as isIntegerInRange, s as shiftDate, b as isDateKey, d as dailyKey, D as DAILY_DIFFICULTIES, l as liveStreak, f as dailySeed, r as recordFullDay, h as createElement, I as ICONS, m as formatDate, k as capitalize, j as createSegmentedControl, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-DQerZJEt.js";
-import { r as randomSeed, a as Stopwatch, c as createStreakBanner, b as createDailyList, f as formatDuration, g as createToggleRow, e as buildSettingsScreen, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-CHrShrm9.js";
+import { e as emptyStreak, i as isPlainObject, p as parseStreak, c as dateKey, a as isIntegerInRange, s as shiftDate, b as isDateKey, d as dailyKey, D as DAILY_DIFFICULTIES, l as liveStreak, f as dailySeed, r as recordFullDay, h as createElement, I as ICONS, m as formatDate, k as capitalize, j as createSegmentedControl, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-DlRwLAiw.js";
+import { r as randomSeed, a as Stopwatch, c as createStreakBanner, b as createDailyList, f as formatDuration, g as createToggleRow, e as buildSettingsScreen, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-Cd9ffoCQ.js";
 const MAX_WORKERS = 3;
 class WorkerPuzzleSource {
   constructor(spawnWorker, generate, parsePuzzle) {
@@ -1127,19 +1127,6 @@ function createGameScreen(context) {
     }
     store.restart();
   });
-  const newPuzzle = async () => {
-    if (store.hasUnsavedProgress("level")) {
-      const ok = await context.confirm({
-        title: "Start a new puzzle?",
-        body: "Your unfinished puzzle will be replaced. It will not count as completed.",
-        confirmLabel: "New puzzle",
-        danger: true
-      });
-      if (!ok) return;
-    }
-    store.showLevel();
-    await store.startLevel();
-  };
   function openMenu() {
     if (store.game?.mode === "daily") {
       const sheet2 = context.sheet([
@@ -1163,8 +1150,19 @@ function createGameScreen(context) {
       ]);
       return;
     }
-    const difficultyControl = createSegmentedControl("Difficulty", DIFFICULTY_OPTIONS, store.difficulty, (to) => store.setDifficulty(to));
-    const variantControl = createSegmentedControl(definition.variantTitle, definition.variants.map((variantInfo) => ({ value: variantInfo.id, label: variantInfo.label })), store.variant, (to) => store.setVariant(to));
+    let pendingDifficulty = store.difficulty;
+    let pendingVariant = store.variant;
+    const difficultyControl = createSegmentedControl("Difficulty", DIFFICULTY_OPTIONS, pendingDifficulty, (to) => {
+      pendingDifficulty = to;
+    });
+    const variantControl = createSegmentedControl(
+      definition.variantTitle,
+      definition.variants.map((variantInfo) => ({ value: variantInfo.id, label: variantInfo.label })),
+      pendingVariant,
+      (to) => {
+        pendingVariant = to;
+      }
+    );
     const sheet = context.sheet([
       createElement("h2", null, "New puzzle"),
       ...hasVariants ? [createElement("div", { class: "field-label" }, definition.variantTitle), variantControl.element] : [],
@@ -1181,7 +1179,19 @@ function createGameScreen(context) {
             "aria-label": "Start puzzle",
             onClick: async () => {
               sheet.close();
-              await newPuzzle();
+              if (store.hasUnsavedProgress("level")) {
+                const ok = await context.confirm({
+                  title: "Start a new puzzle?",
+                  body: "Your unfinished puzzle will be replaced. It will not count as completed.",
+                  confirmLabel: "New puzzle",
+                  danger: true
+                });
+                if (!ok) return;
+              }
+              if (pendingVariant !== store.variant) store.setVariant(pendingVariant);
+              if (pendingDifficulty !== store.difficulty) store.setDifficulty(pendingDifficulty);
+              store.showLevel();
+              await store.startLevel();
             }
           },
           "Start puzzle"

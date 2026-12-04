@@ -1,9 +1,9 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, S as Session, D as DIFFICULTY_OPTIONS, e as entryButton, m as mountGame } from "./mountGame-CcaOvu3o.js";
-import { i as isPlainObject, a as isIntegerInRange, v as mixSeed, g as registerThemeExtension, u as siteTheme, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, t as applyTheme } from "./index-DQerZJEt.js";
-import { S as SeededRandom, r as randomSeed, h as hapticTap, f as formatDuration, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-CHrShrm9.js";
+import { i as isDifficulty, S as Session, D as DIFFICULTY_OPTIONS, e as entryButton, m as mountGame } from "./mountGame-ByytSXYx.js";
+import { i as isPlainObject, a as isIntegerInRange, v as mixSeed, g as registerThemeExtension, u as siteTheme, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, t as applyTheme } from "./index-DlRwLAiw.js";
+import { S as SeededRandom, r as randomSeed, h as hapticTap, f as formatDuration, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-Cd9ffoCQ.js";
 const BLANK = 0;
 const INK_A = 1;
 const INK_B = 2;
@@ -1758,8 +1758,34 @@ function clueSpeech(puzzle, cell) {
   if (puzzle.inks === 1) return `number ${text(first)}`;
   return `first ink ${text(first)}, second ink ${text(puzzle.cluesB[cell])}`;
 }
+function inkPathData(size, cells, colour, valueAt) {
+  const parts = [];
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      if (cells[row * size + col] !== colour) continue;
+      const x = col + 0.5;
+      const y = row + 0.5;
+      parts.push(`M${x} ${y}h0`);
+      if (valueAt(row, col + 1) === colour) parts.push(`M${x} ${y}h1`);
+      if (valueAt(row + 1, col) === colour) {
+        const end = row + 1 >= size ? size : y + 1;
+        parts.push(`M${x} ${y}V${end}`);
+      }
+    }
+  }
+  return parts.join("");
+}
 function createInkBoardView(host, options = {}) {
   const boardElement = createElement("div", { class: "board ink-board", role: "grid", "aria-label": "Inkflow board" });
+  const inkLayer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  inkLayer.setAttribute("class", "ink-layer");
+  inkLayer.setAttribute("aria-hidden", "true");
+  inkLayer.setAttribute("focusable", "false");
+  const inkPathA = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  inkPathA.setAttribute("class", "ink-stroke ink-stroke-a");
+  const inkPathB = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  inkPathB.setAttribute("class", "ink-stroke ink-stroke-b");
+  inkLayer.append(inkPathA, inkPathB);
   const frame = createElement("div", { class: "board-frame ink-frame" }, boardElement);
   let cellElements = [];
   let builtFor = "";
@@ -1773,16 +1799,18 @@ function createInkBoardView(host, options = {}) {
     boardElement.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
     boardElement.style.gridTemplateRows = `repeat(${size}, 1fr)`;
     boardElement.replaceChildren();
+    inkLayer.setAttribute("viewBox", `0 0 ${size} ${size}`);
+    boardElement.append(inkLayer);
     cellElements = [];
     for (let cell = 0; cell < size * size; cell++) {
-      const blob = createElement("span", { class: "blob" });
+      const givenMark = createElement("span", { class: "given-mark" });
       const clueLabel2 = createElement("span", { class: "clue-num" });
       const dot = createElement("span", { class: "dot" });
       const cross = createElement("span", { class: "auto-x" });
       cross.innerHTML = CROSS_SVG;
-      const element = createElement("div", { class: "cell ink-cell", role: "gridcell", "data-i": cell, tabindex: cell === 0 ? "0" : "-1" }, blob, clueLabel2, dot, cross);
+      const element = createElement("div", { class: "cell ink-cell", role: "gridcell", "data-i": cell, tabindex: cell === 0 ? "0" : "-1" }, givenMark, clueLabel2, dot, cross);
       boardElement.append(element);
-      cellElements.push({ element, blob, clueLabel: clueLabel2, dot, cross });
+      cellElements.push({ element, givenMark, clueLabel: clueLabel2, dot, cross });
       const digits = clueDigits(puzzle, cell);
       clueLabel2.innerHTML = clueMarkup(puzzle, cell);
       clueLabel2.className = `clue-num digits-${digits}`;
@@ -1815,8 +1843,6 @@ function createInkBoardView(host, options = {}) {
       const value = board.cells[cell];
       const clue = puzzle.clues[cell];
       const locked = isLocked(puzzle, cell);
-      const row = Math.floor(cell / size);
-      const col = cell % size;
       const classes = ["cell", "ink-cell"];
       if (clue >= 0) classes.push("has-clue");
       if (locked && clue < 0 && puzzle.fixed[cell] !== FIXED_EMPTY) classes.push("given");
@@ -1832,23 +1858,18 @@ function createInkBoardView(host, options = {}) {
       if (cell === focusCell && !render.solved) classes.push("focused");
       const className = classes.join(" ");
       if (parts.element.className !== className) parts.element.className = className;
-      if (isInk(value)) {
-        const sameInk = (otherRow, otherCol) => flow && valueAt(otherRow, otherCol) === value;
-        const up = sameInk(row - 1, col);
-        const down = sameInk(row + 1, col);
-        const left = sameInk(row, col - 1);
-        const right = sameInk(row, col + 1);
-        const gap = "12%";
-        const overlap = "-0.6px";
-        parts.blob.style.inset = `${up ? overlap : gap} ${right ? overlap : gap} ${down ? overlap : gap} ${left ? overlap : gap}`;
-        const cornerRadius = (firstJoined, secondJoined) => firstJoined || secondJoined ? "0" : "38%";
-        parts.blob.style.borderRadius = `${cornerRadius(up, left)} ${cornerRadius(up, right)} ${cornerRadius(down, right)} ${cornerRadius(down, left)}`;
-      }
       const label = clue >= 0 ? clueSpeech(puzzle, cell) : value === INK_A ? "ink" : value === INK_B ? "second ink" : isMark(value) ? "marked empty" : "empty";
       const text = `${cellName2(cell)}, ${label}${locked && clue < 0 && puzzle.fixed[cell] !== FREE ? ", fixed" : ""}`;
       if (parts.element.getAttribute("aria-label") !== text) parts.element.setAttribute("aria-label", text);
       parts.element.setAttribute("tabindex", cell === focusCell ? "0" : "-1");
     }
+    const flowValueAt = (atRow, atCol) => flow ? valueAt(atRow, atCol) : 0;
+    const pathA = inkPathData(size, board.cells, INK_A, flowValueAt);
+    const pathB = inkPathData(size, board.cells, INK_B, flowValueAt);
+    if (inkPathA.getAttribute("d") !== pathA) inkPathA.setAttribute("d", pathA);
+    if (inkPathB.getAttribute("d") !== pathB) inkPathB.setAttribute("d", pathB);
+    inkPathA.style.display = pathA ? "" : "none";
+    inkPathB.style.display = pathB ? "" : "none";
   }
   let stroke = null;
   const cellAt = (x, y, rect) => {

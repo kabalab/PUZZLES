@@ -13,26 +13,32 @@ export function createSegmentedControl<T extends string>(
   onChange: (value: T) => void,
 ): SegmentedControl<T> {
   const thumb = createElement('div', { class: 'thumb' });
-  const buttons = options.map((option) =>
-    createElement(
-      'button',
-      {
-        type: 'button',
-        role: 'radio',
-        'data-value': option.value,
-        'aria-checked': 'false',
-        onClick: () => onChange(option.value),
-      },
-      option.label,
-    ),
-  );
-  const element = createElement('div', { class: 'segmented', role: 'radiogroup', 'aria-label': label }, thumb, ...buttons);
+  const buttons: HTMLButtonElement[] = [];
+  const element = createElement('div', { class: 'segmented', role: 'radiogroup', 'aria-label': label }, thumb);
   element.style.setProperty('--count', String(options.length));
   const setValue = (value: T): void => {
     const index = Math.max(0, options.findIndex((option) => option.value === value));
     element.style.setProperty('--i', String(index));
     buttons.forEach((button, i) => button.setAttribute('aria-checked', i === index ? 'true' : 'false'));
   };
+  for (const option of options) {
+    const button = createElement(
+      'button',
+      {
+        type: 'button',
+        role: 'radio',
+        'data-value': option.value,
+        'aria-checked': 'false',
+        onClick: () => {
+          setValue(option.value);
+          onChange(option.value);
+        },
+      },
+      option.label,
+    );
+    buttons.push(button);
+    element.append(button);
+  }
   setValue(initial);
   return { element, setValue };
 }

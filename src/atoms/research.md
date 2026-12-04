@@ -31,7 +31,8 @@ Atoms sit on an n×n lattice. Empty cells are open space.
 | `cross` | A required bridge forces every crossing corridor to 0 |
 | `degree` | Incident domains stay compatible with each atom’s need |
 | `force` | When max (or min) remaining equals the need, force those values |
+| `connect` | Possible-bridge graph must stay one component; sole links are forced |
 
 ## 5. Generation
 
-Place atoms → non-crossing spanning tree (+ optional extras) → numbers from degrees → certify uniqueness with DFS → grade by probe depth. Generator version 3: layouts must span at least 3 rows and 3 columns (no vertical/horizontal line puzzles); hard/expert use a 2D lattice fallback.
+Place atoms on shared rows/cols → non-crossing spanning tree (+ extras) → numbers from degrees → certify uniqueness → grade by stage (0 local, 1 connect, 2 probe, 3 deep). Generator version 4: hard/expert require min atom counts (12/16) and stage ≥1 / ≥2 — never a 9-atom toy fallback.

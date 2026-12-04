@@ -21,6 +21,32 @@
   stroke-linecap: round;
   fill: none;
 }
+.at-bridge.at-bridge-draw {
+  stroke-dasharray: var(--at-len);
+  stroke-dashoffset: var(--at-len);
+  animation: at-draw 0.32s var(--ease, ease) forwards;
+}
+.at-bridge.at-bridge-grow {
+  animation: at-grow 0.28s var(--ease, ease);
+}
+@keyframes at-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes at-grow {
+  0% {
+    stroke-width: 0.06;
+    opacity: 0.55;
+  }
+  60% {
+    stroke-width: 0.14;
+    opacity: 1;
+  }
+  100% {
+    stroke-width: 0.1;
+  }
+}
 .at-board.solved .at-bridge {
   stroke: var(--at-bridge-hi);
 }
@@ -38,9 +64,42 @@
   fill: var(--at-atom);
   stroke: color-mix(in srgb, var(--at-atom-ink) 25%, transparent);
   stroke-width: 0.03;
+  transition: fill 0.2s ease, stroke 0.2s ease;
+}
+.at-atom-ring {
+  fill: none;
+  stroke: var(--at-bridge-hi);
+  stroke-width: 0.045;
+  opacity: 0.9;
+  pointer-events: none;
 }
 .at-atom.full .at-atom-disk {
-  filter: brightness(1.08);
+  fill: color-mix(in srgb, var(--at-atom) 70%, var(--at-bridge-hi));
+  stroke: var(--at-bridge-hi);
+  stroke-width: 0.05;
+}
+.at-atom.full .at-atom-label {
+  opacity: 0.85;
+}
+.at-atom.at-atom-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: at-pop 0.4s var(--ease, ease);
+}
+@keyframes at-pop {
+  0% {
+    transform: scale(0.86);
+  }
+  55% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.at-atom.over .at-atom-disk {
+  stroke: var(--danger, #e35d6a);
+  stroke-width: 0.06;
 }
 .at-atom.conflict .at-atom-disk {
   stroke: var(--danger, #e35d6a);

@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./kings-CJKAjmdG.js","./tutorialScreen-CHrShrm9.js","./tutorialScreen-CsGgK9Vk.css","./kings-CglNpY8T.css","./inkflow-C06R88bx.js","./mountGame-CcaOvu3o.js","./inkflow-B82tq-xX.css","./fields-DEzS4bfW.js","./fields-ad7wpdm8.css","./loopyRiver-DENGxrLy.js","./loopyRiver-Cv8HjZOc.css","./mambo-BNOjKKKZ.js","./mambo-DuxqJTrj.css","./atoms-CexgycI4.js","./atoms-DpxOWY3j.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./kings-CXy6RCMx.js","./tutorialScreen-Cd9ffoCQ.js","./tutorialScreen-CsGgK9Vk.css","./kings-CglNpY8T.css","./inkflow-Q8051FWx.js","./mountGame-ByytSXYx.js","./inkflow-Ccjcdq4t.css","./fields-CF3Yp-CR.js","./fields-ad7wpdm8.css","./loopyRiver-Cf5ZqtPr.js","./loopyRiver-Cv8HjZOc.css","./mambo-DePKOa_9.js","./mambo-Boc5dkAq.css","./atoms-Vy-gfcdw.js","./atoms-BDzhaVIX.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -193,7 +193,7 @@ const GENERATOR_VERSION = {
   fields: 1,
   loopyriver: 1,
   mambo: 1,
-  atoms: 1
+  atoms: 4
 };
 const padTwoDigits = (value) => String(value).padStart(2, "0");
 function dateKey(date = /* @__PURE__ */ new Date()) {
@@ -238,26 +238,32 @@ function peekDailyProgress(storageKey, date = dateKey(), total = DAILY_DIFFICULT
 }
 function createSegmentedControl(label, options, initial, onChange) {
   const thumb = createElement("div", { class: "thumb" });
-  const buttons = options.map(
-    (option) => createElement(
-      "button",
-      {
-        type: "button",
-        role: "radio",
-        "data-value": option.value,
-        "aria-checked": "false",
-        onClick: () => onChange(option.value)
-      },
-      option.label
-    )
-  );
-  const element = createElement("div", { class: "segmented", role: "radiogroup", "aria-label": label }, thumb, ...buttons);
+  const buttons = [];
+  const element = createElement("div", { class: "segmented", role: "radiogroup", "aria-label": label }, thumb);
   element.style.setProperty("--count", String(options.length));
   const setValue = (value) => {
     const index = Math.max(0, options.findIndex((option) => option.value === value));
     element.style.setProperty("--i", String(index));
     buttons.forEach((button, i) => button.setAttribute("aria-checked", i === index ? "true" : "false"));
   };
+  for (const option of options) {
+    const button = createElement(
+      "button",
+      {
+        type: "button",
+        role: "radio",
+        "data-value": option.value,
+        "aria-checked": "false",
+        onClick: () => {
+          setValue(option.value);
+          onChange(option.value);
+        }
+      },
+      option.label
+    );
+    buttons.push(button);
+    element.append(button);
+  }
   setValue(initial);
   return { element, setValue };
 }
@@ -498,7 +504,7 @@ const GAMES = [
     tagline: "One king in every row, column and colour.",
     icon: KINGS_ICON,
     storageKey: "kings.save.v1",
-    load: () => __vitePreload(() => import("./kings-CJKAjmdG.js"), true ? __vite__mapDeps([0,1,2,3]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./kings-CXy6RCMx.js"), true ? __vite__mapDeps([0,1,2,3]) : void 0, import.meta.url)
   },
   {
     id: "inkflow",
@@ -507,7 +513,7 @@ const GAMES = [
     icon: INKFLOW_ICON,
     storageKey: "inkflow.save.v1",
     dailyCount: 8,
-    load: () => __vitePreload(() => import("./inkflow-C06R88bx.js"), true ? __vite__mapDeps([4,5,1,2,6]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./inkflow-Q8051FWx.js"), true ? __vite__mapDeps([4,5,1,2,6]) : void 0, import.meta.url)
   },
   {
     id: "fields",
@@ -515,7 +521,7 @@ const GAMES = [
     tagline: "Split the board into light and shadow fields.",
     icon: FIELDS_ICON,
     storageKey: "fields.save.v1",
-    load: () => __vitePreload(() => import("./fields-DEzS4bfW.js"), true ? __vite__mapDeps([7,5,1,2,8]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./fields-CF3Yp-CR.js"), true ? __vite__mapDeps([7,5,1,2,8]) : void 0, import.meta.url)
   },
   {
     id: "loopy",
@@ -523,7 +529,7 @@ const GAMES = [
     tagline: "Draw one loop through every cell.",
     icon: LOOPY_ICON,
     storageKey: "loopy.save.v1",
-    load: () => __vitePreload(() => import("./loopyRiver-DENGxrLy.js"), true ? __vite__mapDeps([9,5,1,2,10]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./loopyRiver-Cf5ZqtPr.js"), true ? __vite__mapDeps([9,5,1,2,10]) : void 0, import.meta.url)
   },
   {
     id: "mambo",
@@ -531,7 +537,7 @@ const GAMES = [
     tagline: "Fill the grid with two colours. Balance, never three in a row.",
     icon: MAMBO_ICON,
     storageKey: "mambo.save.v1",
-    load: () => __vitePreload(() => import("./mambo-BNOjKKKZ.js"), true ? __vite__mapDeps([11,5,1,2,12]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./mambo-DePKOa_9.js"), true ? __vite__mapDeps([11,5,1,2,12]) : void 0, import.meta.url)
   },
   {
     id: "atoms",
@@ -539,7 +545,7 @@ const GAMES = [
     tagline: "Link atoms with bridges into one network.",
     icon: ATOMS_ICON,
     storageKey: "atoms.save.v1",
-    load: () => __vitePreload(() => import("./atoms-CexgycI4.js"), true ? __vite__mapDeps([13,5,1,2,14]) : void 0, import.meta.url)
+    load: () => __vitePreload(() => import("./atoms-Vy-gfcdw.js"), true ? __vite__mapDeps([13,5,1,2,14]) : void 0, import.meta.url)
   }
 ];
 const gameById = (id) => GAMES.find((game) => game.id === id);

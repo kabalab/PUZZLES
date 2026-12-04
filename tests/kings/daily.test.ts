@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dailyKey, dailySeed } from '../../src/common/utils/daily';
+import { dailyKey, dailySeed, dateKey } from '../../src/common/utils/daily';
 import { createMemoryStorage } from '../../src/common/utils/storage';
 import { solutionCells } from '../../src/kings/engine/board';
 import { generatePuzzle } from '../../src/kings/engine/generator';
@@ -9,7 +9,8 @@ import { parseAppData, STORAGE_KEY } from '../../src/kings/state/saveData';
 import { Store, type PuzzleProvider } from '../../src/kings/state/gameStore';
 import { defaultData } from '../../src/kings/state/types';
 
-const DAY = '2026-11-29';
+/** Within the daily board-save window so solved boards are still restored on reload. */
+const DAY = dateKey();
 
 function harness(storage = createMemoryStorage()) {
   const seeds: { difficulty: Difficulty; seed: number }[] = [];
