@@ -102,11 +102,14 @@ export const inkflowDefinition: GameDefinition<InkPuzzle, InkBoard> = {
   },
 };
 
-/** What a tap does: blank (or an Auto-X), then ink (then the second ink), then marked empty, then blank again. */
+/**
+ * What a tap does. One ink: blank ↔ ink. Two inks: blank ↔ first ink; the second ink is placed by
+ * double-click or hold, and a tap on it turns it into a dot, then blank.
+ */
 export function nextValue(puzzle: InkPuzzle, current: number): number {
   if (current === BLANK || current === AUTO_MARK) return INK_A;
-  if (current === INK_A) return puzzle.inks === 2 ? INK_B : DOT;
-  if (current === INK_B) return DOT;
+  if (current === INK_A) return BLANK;
+  if (current === INK_B) return puzzle.inks === 2 ? DOT : BLANK;
   return BLANK;
 }
 

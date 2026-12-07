@@ -67,7 +67,7 @@ export function inkflowTutorial(): KitTutorialStep<InkPuzzle, InkBoard>[] {
   return [
     {
       title: 'One shape of ink',
-      text: 'Ink some of the cells so that all the ink makes one single shape. Cells join along their sides, so there are no loose pieces. Tap a cell to ink it, or drag to paint several.',
+      text: 'Ink some of the cells so that all the ink makes one single shape. Cells join along their sides, so there are no loose pieces. Tap a cell to ink it, or drag across empty cells to paint several. Drag across ink to wipe it away.',
       task: 'Join the two pieces of ink into one shape.',
       doneText: 'That is one shape. Every puzzle ends as one shape like this.',
       stage: {
@@ -93,14 +93,30 @@ export function inkflowTutorial(): KitTutorialStep<InkPuzzle, InkBoard>[] {
     {
       title: 'No thick patches',
       text: 'Ink may never fill a whole 2\u00d72 square. Shapes are paths and branches, never blobs. A block that breaks a rule turns red.',
-      task: 'Break up the 2\u00d72 block: tap one of its cells until it is no longer inked.',
+      task: 'Break up the 2\u00d72 block: tap one of its cells, or drag across it, to wipe the ink away.',
       doneText: 'No blocks left.',
       stage: { puzzle: block, board: start(block, ['aa.', 'aaa', '..a']), goal: (board, puzzle) => noBlocks(puzzle, board) },
     },
     {
+      title: 'Dots mark empty cells',
+      text: 'Double-click (or double-tap) a cell to put a dot on it — that marks it empty on purpose. Double-click again to clear the dot. A single tap only adds or removes ink.',
+      task: 'Double-click two empty cells to mark them with dots.',
+      doneText: 'Dots are your notes for cells that must stay empty. With two inks, a dot comes from tapping the second colour once.',
+      stage: {
+        puzzle: autoX,
+        goal: (board, puzzle) => {
+          let marked = 0;
+          for (let cell = 0; cell < board.cells.length; cell++) {
+            if (puzzle.clues[cell]! < 0 && board.cells[cell] === DOT) marked++;
+          }
+          return marked >= 2;
+        },
+      },
+    },
+    {
       title: 'Two inks',
-      text: 'With two inks you draw two shapes, one in each colour. The two shapes may touch each other. A number\u2019s digits are coloured: each colour counts only its own ink. A colour that is not shown counts 0. Tap a cell twice for the second ink.',
-      task: 'Ink the cell the second colour\u2019s 1 still needs.',
+      text: 'With two inks you draw two shapes, one in each colour. The two shapes may touch each other. A number\u2019s digits are coloured: each colour counts only its own ink. A colour that is not shown counts 0. Tap for the first ink; double-click or hold for the second (redder) ink; tap that cell again for a dot.',
+      task: 'Double-click or hold the cell the second colour\u2019s 1 still needs.',
       doneText: 'Each colour is one shape, and the number counts both.',
       stage: { puzzle: twoInks, board: start(twoInks, ['aa..', '....', '...b', '....']), highlight: ringOf(4, 5), related: [5] },
     },

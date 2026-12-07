@@ -54,7 +54,10 @@ export const inkflowUi: GameUi<InkPuzzle, InkBoard> = {
       title: 'Two inks',
       body: 'With two inks you draw two shapes, one in each colour. Each ink must form one single shape; the two inks are free to touch each other. The numbers are coloured: the digits in each ink\u2019s colour describe the runs of that ink only. If a number shows only one colour, there is none of the other ink around it; a plain 0 means neither ink.',
     },
-    { title: 'Marking', body: 'Tap a cell to ink it, tap again to mark it as empty, and again to clear it. Drag across cells to paint. Numbered cells are fixed. With Auto-X on, the cells around a finished number are crossed out for you.' },
+    {
+      title: 'Marking',
+      body: 'Tap a cell to ink it, tap again to clear it. Drag across empty cells to paint, or drag across ink to wipe it away. Double-click a cell to mark it empty with a dot. With two inks: tap for the first colour, double-click or hold for the second, then tap again for a dot. Numbered cells are fixed. With Auto-X on, the cells around a finished number are crossed out for you.',
+    },
     {
       title: 'Ribbon',
       body: 'The ribbon is an endless chain of 6\u00d76 boards joined into one long strip. The ink you leave along the bottom of a board carries on into the top of the next, which you can see waiting below. Solve a board to reveal the next one\u2019s numbers.',

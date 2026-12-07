@@ -81,7 +81,7 @@ function inkPathData(size: number, cells: number[], colour: number, valueAt: (ro
   return parts.join('');
 }
 
-/** The board of an Inkflow puzzle: ink flows between neighbouring cells; a tap cycles a cell; a drag paints. */
+/** The board of an Inkflow puzzle: ink flows between neighbouring cells; a tap cycles ink; a drag paints or erases; a double-click marks empty. */
 export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options: InkBoardOptions = {}): BoardView<InkPuzzle, InkBoard> {
   const boardElement = createElement('div', { class: 'board ink-board', role: 'grid', 'aria-label': 'Inkflow board' });
   const inkLayer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -187,6 +187,9 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options
 
   /* ---------------------------------------------------------- touching it */
 
+  const DOUBLE_TAP_MS = 350;
+  const HOLD_MS = 450;
+
   interface Stroke {
     value: number;
     erase: boolean;
@@ -194,7 +197,15 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options
     last: number;
     rect: DOMRect;
   }
+  interface PendingTap {
+    cell: number;
+    rect: DOMRect;
+  }
   let stroke: Stroke | null = null;
+  let pending: PendingTap | null = null;
+  let lastTap: { cell: number; time: number } | null = null;
+  let strokeOpen = false;
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
 
   const cellAt = (x: number, y: number, rect: DOMRect): number => {
     const col = Math.floor(((x - rect.left) / rect.width) * size);
@@ -202,6 +213,12 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options
     if (col < 0 || row < 0 || col >= size || row >= size) return -1;
     return row * size + col;
   };
+
+  function clearHoldTimer(): void {
+    if (holdTimer === null) return;
+    clearTimeout(holdTimer);
+    holdTimer = null;
+  }
 
   function setCellValue(cell: number, value: number): boolean {
     const board = host.board();
@@ -222,20 +239,79 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options
       if (setCellValue(cell, stroke.value)) hapticTap();
       return;
     }
-    // sliding over other cells paints the first cell's result on empty ones, or clears when erasing
+    // sliding over other cells paints ink on empty ones, or clears ink/dots when erasing
     if (stroke.erase) {
       if (currentValue !== BLANK && setCellValue(cell, BLANK)) hapticTap();
     } else if ((currentValue === BLANK || currentValue === AUTO_MARK) && setCellValue(cell, stroke.value)) hapticTap();
   }
 
+  function beginOpenStroke(): void {
+    if (strokeOpen) return;
+    strokeOpen = true;
+    host.beginStroke();
+  }
+
   function endStroke(): void {
-    if (!stroke) return;
+    clearHoldTimer();
     stroke = null;
+    pending = null;
+    if (!strokeOpen) return;
+    strokeOpen = false;
     if (host.setting('assist', false)) {
       const puzzle = host.puzzle();
       host.setBoard(withAssist(puzzle, host.board()));
     }
     host.endStroke();
+  }
+
+  /**
+   * A tap cycles the first ink. Double-tap: second ink in two-ink mode, otherwise a dot.
+   * In two-ink mode a later tap on the second ink turns it into a dot.
+   */
+  function applyTap(cell: number): void {
+    const puzzle = host.puzzle();
+    if (isLocked(puzzle, cell)) return;
+    const now = performance.now();
+    const doubled = !!lastTap && lastTap.cell === cell && now - lastTap.time < DOUBLE_TAP_MS;
+    if (doubled) {
+      const currentValue = host.board().cells[cell] as number;
+      let next: number;
+      if (puzzle.inks === 2) {
+        next = currentValue === INK_B ? DOT : INK_B;
+      } else {
+        next = currentValue === DOT ? BLANK : DOT;
+      }
+      if (setCellValue(cell, next)) hapticTap();
+      lastTap = null;
+      return;
+    }
+    const value = nextValue(puzzle, host.board().cells[cell] as number);
+    if (setCellValue(cell, value)) hapticTap();
+    lastTap = { cell, time: now };
+  }
+
+  function startDrag(from: number, to: number, rect: DOMRect, paintValue = INK_A): void {
+    clearHoldTimer();
+    const startValue = host.board().cells[from] as number;
+    const erase = paintValue === INK_A && (isInk(startValue) || startValue === DOT);
+    stroke = { value: erase ? BLANK : paintValue, erase, start: from, last: from, rect };
+    lastTap = null;
+    pending = null;
+    paintCell(from);
+    if (to !== from) {
+      stroke.last = to;
+      paintCell(to);
+    }
+  }
+
+  /** Hold in two-ink mode: place the second ink and keep painting it if the pointer moves. */
+  function startHoldPaint(cell: number, rect: DOMRect): void {
+    holdTimer = null;
+    if (!pending || pending.cell !== cell) return;
+    stroke = { value: INK_B, erase: false, start: cell, last: cell, rect };
+    lastTap = null;
+    pending = null;
+    paintCell(cell);
   }
 
   boardElement.addEventListener('pointerdown', (event) => {
@@ -255,12 +331,21 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options
     } catch {
       /* not all environments support capture */
     }
-    host.beginStroke();
-    const value = nextValue(puzzle, host.board().cells[cell] as number);
-    stroke = { value, erase: value === BLANK, start: cell, last: cell, rect };
-    paintCell(cell);
+    beginOpenStroke();
+    // wait to see if this is a tap, a hold (second ink), or a drag
+    pending = { cell, rect };
+    stroke = null;
+    clearHoldTimer();
+    if (puzzle.inks === 2) {
+      holdTimer = setTimeout(() => startHoldPaint(cell, rect), HOLD_MS);
+    }
   });
   boardElement.addEventListener('pointermove', (event) => {
+    if (pending) {
+      const cell = cellAt(event.clientX, event.clientY, pending.rect);
+      if (cell >= 0 && cell !== pending.cell) startDrag(pending.cell, cell, pending.rect);
+      return;
+    }
     if (!stroke) return;
     const cell = cellAt(event.clientX, event.clientY, stroke.rect);
     if (cell !== stroke.last && cell >= 0) {
@@ -268,12 +353,19 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options
       paintCell(cell);
     }
   });
-  const finish = (): void => endStroke();
+  const finish = (): void => {
+    clearHoldTimer();
+    if (pending) {
+      applyTap(pending.cell);
+      pending = null;
+    }
+    endStroke();
+  };
   boardElement.addEventListener('pointerup', finish);
   boardElement.addEventListener('pointercancel', finish);
   boardElement.addEventListener('lostpointercapture', finish);
 
-  // keyboard: arrows move, Enter or Space cycles the cell, Backspace clears it
+  // keyboard: arrows move, Enter/Space cycle, 2 for second ink, Period marks empty, Backspace clears
   boardElement.addEventListener('keydown', (event) => {
     if (!current || current.solved) return;
     const moves: Record<string, number> = { ArrowUp: -size, ArrowDown: size, ArrowLeft: -1, ArrowRight: 1 };
@@ -295,6 +387,13 @@ export function createInkBoardView(host: BoardHost<InkPuzzle, InkBoard>, options
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       host.commit(setCell(host.board(), focusCell, nextValue(puzzle, host.board().cells[focusCell] as number)));
+    } else if (event.key === '2' && puzzle.inks === 2) {
+      event.preventDefault();
+      host.commit(setCell(host.board(), focusCell, INK_B));
+    } else if (event.key === '.' || event.key === 'x' || event.key === 'X') {
+      event.preventDefault();
+      const currentValue = host.board().cells[focusCell] as number;
+      host.commit(setCell(host.board(), focusCell, currentValue === DOT ? BLANK : DOT));
     } else if (event.key === 'Backspace' || event.key === 'Delete') {
       event.preventDefault();
       host.commit(setCell(host.board(), focusCell, BLANK));
