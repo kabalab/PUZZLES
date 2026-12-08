@@ -36,47 +36,14 @@ function sketch(rows: readonly string[], solution: readonly number[]): Puzzle {
 
 function kingsTutorial(): TutorialStep<KingsStage>[] {
   const puzzle = sketch(['AABBB', 'ACCBB', 'ACCCB', 'DDCEE', 'DDEEE'], [0, 2, 4, 1, 3]);
-  const answer = puzzle.solution.map((col, row) => row * puzzle.n + col);
   return [
     {
-      title: 'The goal',
-      text: 'Place one king in every row, every column and every coloured region. This is a finished board: five rows, five columns, five colours, one king in each.',
-      stage: { puzzle, kings: answer, readOnly: true },
-    },
-    {
-      title: 'Placing a king',
-      text: 'Tap a cell twice quickly to put a king on it. Tap a king once to take it away.',
-      task: 'Put a king on the highlighted cell.',
-      doneText: 'That is a king.',
-      stage: { puzzle, highlight: [0], goal: (game) => game.cells[0] === KING },
-    },
-    {
-      title: 'Kings never touch',
-      text: 'Two kings may never touch, not even at a corner. Kings that break a rule turn red.',
-      task: 'These two kings touch at a corner. Take one of them away with a single tap.',
-      doneText: 'No more clash.',
+      title: 'Kings never touch — even at corners',
       stage: { puzzle, kings: [0, 6], goal: (game) => kingsOf(game).length === 1 },
     },
     {
-      title: 'Marking with X',
-      text: 'A single tap puts an X on a cell, a note that it cannot hold a king. Tap the X to clear it. Press and drag to mark several cells at once.',
-      task: 'The king rules out the rest of its row. Put an X on the other four cells of the top row.',
-      doneText: 'Marked. Cells you rule out make the king\u2019s place easier to see.',
-      stage: { puzzle, kings: [0], highlight: [1, 2, 3, 4], goal: (game) => [1, 2, 3, 4].every((cell) => isMarkValue(game.cells[cell] as number)) },
-    },
-    {
-      title: 'Auto-X',
-      text: 'With Auto-X on (in Settings), a new king marks every cell it rules out: its row, its column, its region and the cells around it.',
-      task: 'Put a king on the highlighted cell and watch the Xs appear.',
-      doneText: 'Every cell that king rules out is marked.',
-      stage: { puzzle, kings: [0], highlight: [7], autoX: true, goal: (game) => game.cells[7] === KING },
-    },
-    {
-      title: 'Your turn',
-      text: 'Two kings are placed. Each region, row and column still needs one. Use the Xs to rule cells out.',
-      task: 'Finish the board.',
-      doneText: 'Solved! Bigger boards work the same way. If you get stuck, Hint explains the next step.',
-      stage: { puzzle, kings: [0, 7] },
+      title: 'One king per row, column, and colour',
+      stage: { puzzle, kings: [0, 7], autoX: true },
     },
   ];
 }

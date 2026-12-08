@@ -1,4 +1,4 @@
-/** Hands-on Atoms tutorial: tiny boards, one rule each. */
+/** Atoms warm-up: three tiny boards, one rule each. */
 import type { KitTutorialStep } from '../../common/gameKit/ui/tutorialScreen';
 import { buildCorridors, cellAt } from '../engine/geometry';
 import type { Atom, AtomsBoard, AtomsPuzzle } from '../engine/types';
@@ -39,21 +39,15 @@ function withBridges(puzzle: AtomsPuzzle, pairs: readonly [number, number, numbe
   return { bridges };
 }
 
-function corridorHintId(puzzle: AtomsPuzzle, corridor: number): number {
-  return puzzle.atoms.length + corridor;
-}
-
 export function atomsTutorial(): KitTutorialStep<AtomsPuzzle, AtomsBoard>[] {
   const square = puzzleFrom(
     5,
     [cellAt(1, 1, 5), cellAt(1, 3, 5), cellAt(3, 1, 5), cellAt(3, 3, 5)],
     new Set(['0-1', '0-2', '1-3', '2-3']),
   );
-  const firstLink = corridorIndex(square, 0, 1);
 
   const pair = puzzleFrom(4, [cellAt(1, 0, 4), cellAt(1, 3, 4)], new Set(), new Set(['0-1']));
 
-  // Plus: N=0, W=1, E=2, S=3. Outer ring is the solution; N-S and W-E cross.
   const plus = puzzleFrom(
     5,
     [cellAt(0, 2, 5), cellAt(2, 0, 5), cellAt(2, 4, 5), cellAt(4, 2, 5)],
@@ -71,62 +65,27 @@ export function atomsTutorial(): KitTutorialStep<AtomsPuzzle, AtomsBoard>[] {
 
   return [
     {
-      title: 'Atoms and bridges',
-      text: 'Each circle is an atom. Its number is how many bridge ends must touch it. Bridges run in a straight line between two atoms with empty space between them.',
-      task: 'Tap the space between the top two atoms (or drag from one to the other) to place a single bridge.',
-      doneText: 'One bridge on that link. Tap again for a double, and again to clear.',
-      stage: {
-        puzzle: square,
-        highlight: firstLink >= 0 ? [corridorHintId(square, firstLink)] : undefined,
-        related: [0, 1],
-        goal: (board) => firstLink >= 0 && board.bridges[firstLink]! >= 1,
-      },
+      title: 'Match each atom’s number',
+      stage: { puzzle: square },
     },
     {
-      title: 'Match the numbers',
-      text: 'When every atom has exactly as many bridge ends as its number, and the bridges form one connected network, the puzzle is solved.',
-      task: 'Finish this square: one single bridge on each of the four sides.',
-      doneText: 'Each atom needs 2, and the four sides give them that — one network.',
-      stage: {
-        puzzle: square,
-        board: withBridges(square, [[0, 1, 1]]),
-      },
-    },
-    {
-      title: 'Double bridges',
-      text: 'Some links need two bridges. Tap a link once for a single, again for a double, and again to clear it. An atom that needs 2 can use one double bridge or two singles.',
-      task: 'These two atoms each need 2, and they only connect to each other. Place a double bridge between them.',
-      doneText: 'A double bridge counts as two for each atom.',
+      title: 'Links can be double',
       stage: {
         puzzle: pair,
-        highlight: pair.corridors.length > 0 ? [corridorHintId(pair, 0)] : undefined,
-        related: [0, 1],
         goal: (board) => board.bridges.some((value) => value === 2),
       },
     },
     {
       title: 'Bridges never cross',
-      text: 'Two bridges that pass through the same empty cell are crossing — that is illegal and those links turn red. The north–south and east–west bridges through the middle already cross.',
-      task: 'Clear both red middle bridges (tap each until empty). Then draw the four outer bridges around the centre instead.',
-      doneText: 'Around the outside works; through the middle crosses. That is the rule.',
       stage: {
         puzzle: plus,
         board: crossBoard,
-        highlight:
-          crossVertical >= 0 && crossHorizontal >= 0
-            ? [corridorHintId(plus, crossVertical), corridorHintId(plus, crossHorizontal)]
-            : undefined,
-        related: [0, 1, 2, 3],
         goal: (board, puzzle) => {
           if (crossVertical >= 0 && board.bridges[crossVertical]! > 0) return false;
           if (crossHorizontal >= 0 && board.bridges[crossHorizontal]! > 0) return false;
           return atomsDefinition.isSolved(puzzle, board);
         },
       },
-    },
-    {
-      title: 'Ready',
-      text: 'Larger boards use the same ideas: match every number, never cross, keep one network. Hint explains a sure next bridge; Reveal fills one correct link.',
     },
   ];
 }
