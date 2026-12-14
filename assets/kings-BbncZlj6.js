@@ -1,8 +1,8 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { r as randomSeed, S as SeededRandom, a as Stopwatch, h as hapticTap, f as formatDuration, c as createStreakBanner, b as createDailyList, d as createPickerRow, e as buildSettingsScreen, g as createToggleRow, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-C7htdemX.js";
-import { e as emptyStreak, i as isPlainObject, p as parseStreak, a as isIntegerInRange, b as isDateKey, s as shiftDate, d as dailyKey, c as dateKey, l as liveStreak, r as recordFullDay, f as dailySeed, g as registerThemeExtension, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, m as formatDate, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-CWuCPVff.js";
+import { r as randomSeed, S as SeededRandom, a as Stopwatch, h as hapticTap, f as formatDuration, c as createStreakBanner, b as createDailyList, d as createPickerRow, e as buildSettingsScreen, g as createToggleRow, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-b5SJaFna.js";
+import { e as emptyStreak, i as isPlainObject, p as parseStreak, a as isIntegerInRange, b as isDateKey, s as shiftDate, d as dailyKey, c as dateKey, l as liveStreak, r as recordFullDay, f as dailySeed, g as registerThemeExtension, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, m as formatDate, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-h90EpGsI.js";
 const cellOf = (size, row, col) => row * size + col;
 const rowOf = (size, cell) => cell / size | 0;
 const colOf = (size, cell) => cell % size;
@@ -3041,10 +3041,39 @@ registerThemeExtension(kingVariables);
 const birdUrl = "" + new URL("bird-3NDHkxNW.png", import.meta.url).href;
 const bunnyUrl = "" + new URL("bunny-ZskhE3aN.png", import.meta.url).href;
 const catUrl = "" + new URL("cat-DKhBns9p.png", import.meta.url).href;
-const danceCatUrl = "" + new URL("dance-cat-CirNJIGp.gif", import.meta.url).href;
 const dogUrl = "" + new URL("dog-CKxxyvaT.png", import.meta.url).href;
 const foxUrl = "" + new URL("fox-DVOSBya6.png", import.meta.url).href;
 const frogUrl = "" + new URL("frog-DzfufNFC.png", import.meta.url).href;
+const birdDance1 = "" + new URL("bird-1-BfLYjrfK.gif", import.meta.url).href;
+const birdDance2 = "" + new URL("bird-2-Dkcd1syI.gif", import.meta.url).href;
+const birdDance3 = "" + new URL("bird-3-BJ2zTsLo.gif", import.meta.url).href;
+const bunnyDance1 = "" + new URL("bunny-1-CGo6o4cB.gif", import.meta.url).href;
+const bunnyDance2 = "" + new URL("bunny-2-hSBHW-r6.gif", import.meta.url).href;
+const bunnyDance3 = "" + new URL("bunny-3-D7HHIAcN.gif", import.meta.url).href;
+const catDance1 = "" + new URL("cat-1-B7T8KBaT.gif", import.meta.url).href;
+const catDance2 = "" + new URL("cat-2-B1ZxegBP.gif", import.meta.url).href;
+const catDance3 = "" + new URL("cat-3-D1AL1NqY.gif", import.meta.url).href;
+const circleDance1 = "" + new URL("circle-1-Bf2yKYsl.gif", import.meta.url).href;
+const circleDance2 = "" + new URL("circle-2-BEbcGmbO.gif", import.meta.url).href;
+const circleDance3 = "" + new URL("circle-3-B6SR0t3N.gif", import.meta.url).href;
+const dogDance1 = "" + new URL("dog-1-CPu-wje4.gif", import.meta.url).href;
+const dogDance2 = "" + new URL("dog-2-CQ8OOnOC.gif", import.meta.url).href;
+const dogDance3 = "" + new URL("dog-3-Dtvz0Rwn.gif", import.meta.url).href;
+const foxDance1 = "" + new URL("fox-1-Dk9RwDSh.gif", import.meta.url).href;
+const foxDance2 = "" + new URL("fox-2-CaR4gW_X.gif", import.meta.url).href;
+const foxDance3 = "" + new URL("fox-3-CTYPfhZJ.gif", import.meta.url).href;
+const frogDance1 = "" + new URL("frog-1-CbrwC1Pa.gif", import.meta.url).href;
+const frogDance2 = "" + new URL("frog-2-BsswRi0u.gif", import.meta.url).href;
+const frogDance3 = "" + new URL("frog-3-D4UwaUv3.gif", import.meta.url).href;
+const heartDance1 = "" + new URL("heart-1-CXPQoK00.gif", import.meta.url).href;
+const heartDance2 = "" + new URL("heart-2-BZlGzYWa.gif", import.meta.url).href;
+const heartDance3 = "" + new URL("heart-3-B4XqF_ep.gif", import.meta.url).href;
+const kingDance1 = "" + new URL("king-1-trRBYcx5.gif", import.meta.url).href;
+const kingDance2 = "" + new URL("king-2-Dkl3Z-cX.gif", import.meta.url).href;
+const kingDance3 = "" + new URL("king-3-DsnUGFcD.gif", import.meta.url).href;
+const starDance1 = "" + new URL("star-1-Haignf3w.gif", import.meta.url).href;
+const starDance2 = "" + new URL("star-2-BRl_f70z.gif", import.meta.url).href;
+const starDance3 = "" + new URL("star-3-CWXOUTqO.gif", import.meta.url).href;
 const piece = (body) => `<svg class="king" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g class="king-shape">${body}</g></svg>`;
 const KING_SVG = piece(
   '<path d="M4.4 18.2 3 8.2l5.3 4.2L12 5.6l3.7 6.8L21 8.2l-1.4 10z"/><rect x="4.2" y="18.9" width="15.6" height="2.7" rx="1.1"/><circle cx="3" cy="7.3" r="1.35"/><circle cx="12" cy="4.5" r="1.55"/><circle cx="21" cy="7.3" r="1.35"/>'
@@ -3067,8 +3096,21 @@ const GLYPH_URLS = {
 function glyphImageUrl(glyph) {
   return GLYPH_URLS[glyph];
 }
-function dancingCatUrl() {
-  return danceCatUrl;
+const DANCE_URLS = {
+  king: [kingDance1, kingDance2, kingDance3],
+  star: [starDance1, starDance2, starDance3],
+  heart: [heartDance1, heartDance2, heartDance3],
+  circle: [circleDance1, circleDance2, circleDance3],
+  cat: [catDance1, catDance2, catDance3],
+  dog: [dogDance1, dogDance2, dogDance3],
+  bunny: [bunnyDance1, bunnyDance2, bunnyDance3],
+  bird: [birdDance1, birdDance2, birdDance3],
+  fox: [foxDance1, foxDance2, foxDance3],
+  frog: [frogDance1, frogDance2, frogDance3]
+};
+function dancingCelebrationUrl(glyph) {
+  const pool = DANCE_URLS[glyph] ?? DANCE_URLS.king;
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 const pieceImg = (glyph) => `<img class="king king-img" src="${glyphImageUrl(glyph)}" alt="" draggable="false" aria-hidden="true"/>`;
 const PIECE_MARKUP = {
@@ -3952,7 +3994,11 @@ function createGameScreen(context) {
     const dance = store.data.settings.dancingCat ? createElement(
       "div",
       { class: "dance-cat-stage", "aria-hidden": "true" },
-      createElement("img", { class: "dance-cat", src: dancingCatUrl(), alt: "" })
+      createElement("img", {
+        class: "dance-cat",
+        src: dancingCelebrationUrl(store.data.settings.glyph),
+        alt: ""
+      })
     ) : null;
     completionEl = createElement(
       "div",
@@ -4122,8 +4168,8 @@ function createSettingsScreen(context) {
             (on) => store.setAutoMark(on)
           ),
           createToggleRow(
-            "Dancing cat on win",
-            "When you finish a puzzle, show a dancing cat on the completion card. Off by default.",
+            "Dance on win",
+            "When you finish a puzzle, show a dancing version of your king icon on the completion card (a random clip each time). Off by default.",
             () => settings().dancingCat,
             (on) => store.setDancingCat(on)
           )

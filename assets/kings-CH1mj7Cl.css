@@ -135,7 +135,7 @@
   }
 }
 
-/* optional win celebration (Settings → Dancing cat on win): stationary animated GIF */
+/* optional win celebration (Settings → Dance on win): glyph-matched GIF, random clip */
 .dance-cat-stage {
   position: absolute;
   inset: 0;
@@ -148,5 +148,6 @@
 .dance-cat {
   width: clamp(200px, 58vw, 360px);
   height: auto;
+  max-height: min(52vh, 380px);
   object-fit: contain;
 }
