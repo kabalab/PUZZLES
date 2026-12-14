@@ -47,6 +47,8 @@ export interface Settings {
   autoMark: boolean;
   /** Which glyph is drawn for a placed piece. */
   glyph: KingGlyph;
+  /** Show a dancing celebration of the selected king icon on the completion card. Off by default. */
+  dancingCat: boolean;
 }
 
 /** Counters for one difficulty. */
@@ -55,6 +57,8 @@ export interface DifficultyStats {
   completed: number;
   /** Of those, levels completed without using either kind of hint (or verify-assist). */
   noHints: number;
+  /** Fastest finish of a numbered level at this difficulty, in milliseconds. */
+  bestMs: number | null;
 }
 
 export type Stats = Record<Difficulty, DifficultyStats>;
@@ -119,10 +123,10 @@ export const RECENT_LIMIT = 200;
 export const PALETTE_SIZE = 15;
 
 export function emptyStats(): Stats {
-  return Object.fromEntries(DIFFICULTIES.map((difficulty) => [difficulty, { completed: 0, noHints: 0 }])) as Stats;
+  return Object.fromEntries(DIFFICULTIES.map((difficulty) => [difficulty, { completed: 0, noHints: 0, bestMs: null }])) as Stats;
 }
 
-/** Sum over all four difficulties. */
+/** Sum over all four difficulties. Best time is per-difficulty only. */
 export function totalStats(stats: Stats): DifficultyStats {
   let completed = 0;
   let noHints = 0;
@@ -130,7 +134,7 @@ export function totalStats(stats: Stats): DifficultyStats {
     completed += stats[difficulty].completed;
     noHints += stats[difficulty].noHints;
   }
-  return { completed, noHints };
+  return { completed, noHints, bestMs: null };
 }
 
 export function defaultSettings(): Settings {
@@ -141,6 +145,7 @@ export function defaultSettings(): Settings {
     verifyKings: false,
     autoMark: false,
     glyph: 'king',
+    dancingCat: false,
   };
 }
 

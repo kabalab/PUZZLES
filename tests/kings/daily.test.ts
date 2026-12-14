@@ -113,7 +113,7 @@ describe('daily puzzles in the store', () => {
     expect(rec.status).toBe('done');
     expect(rec.elapsedMs).toBe(95_000);
     expect(rec.noHints).toBe(true);
-    expect(store.data.stats.easy).toEqual({ completed: 0, noHints: 0 });
+    expect(store.data.stats.easy).toEqual({ completed: 0, noHints: 0, bestMs: null });
     expect(store.view.completion).toMatchObject({ mode: 'daily', noHints: true, elapsedMs: 95_000 });
     expect(store.dailiesDone(DAY)).toBe(1);
     await store.flush();

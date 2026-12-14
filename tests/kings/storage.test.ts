@@ -37,10 +37,10 @@ function sampleData(): AppData {
   const data = defaultData();
   data.settings = settings({ theme: 'light', revealEnabled: false });
   data.stats = {
-    easy: { completed: 9, noHints: 6 },
-    medium: { completed: 3, noHints: 2 },
-    hard: { completed: 1, noHints: 0 },
-    expert: { completed: 0, noHints: 0 },
+    easy: { completed: 9, noHints: 6, bestMs: null },
+    medium: { completed: 3, noHints: 2, bestMs: null },
+    hard: { completed: 1, noHints: 0, bestMs: null },
+    expert: { completed: 0, noHints: 0, bestMs: null },
   };
   data.difficulty = 'medium';
   data.custom = { difficulty: 'hard', size: 6 };
@@ -54,10 +54,10 @@ describe('defaults and damaged documents', () => {
     const defaults = defaultData();
     expect(defaults.settings).toEqual(defaultSettings());
     expect(defaults.stats).toEqual({
-      easy: { completed: 0, noHints: 0 },
-      medium: { completed: 0, noHints: 0 },
-      hard: { completed: 0, noHints: 0 },
-      expert: { completed: 0, noHints: 0 },
+      easy: { completed: 0, noHints: 0, bestMs: null },
+      medium: { completed: 0, noHints: 0, bestMs: null },
+      hard: { completed: 0, noHints: 0, bestMs: null },
+      expert: { completed: 0, noHints: 0, bestMs: null },
     });
     expect(defaults.difficulty).toBe('easy');
     expect(defaults.custom).toEqual({ difficulty: 'medium', size: 8 });
@@ -88,16 +88,16 @@ describe('defaults and damaged documents', () => {
 
   it('checks each difficulty counter on its own, so one damaged entry does not wipe the rest', () => {
     const appData = JSON.parse(JSON.stringify(sampleData()));
-    appData.stats.medium = { completed: 1, noHints: 5 }; // more no-hint than total: impossible
+    appData.stats.medium = { completed: 1, noHints: 5, bestMs: null }; // more no-hint than total: impossible
     appData.stats.hard = { completed: -3, noHints: 0 };
     appData.stats.expert = 'lots';
     const parsed = parseAppData(JSON.stringify(appData));
-    expect(parsed.stats.easy).toEqual({ completed: 9, noHints: 6 }); // untouched
-    expect(parsed.stats.medium).toEqual({ completed: 0, noHints: 0 });
-    expect(parsed.stats.hard).toEqual({ completed: 0, noHints: 0 });
-    expect(parsed.stats.expert).toEqual({ completed: 0, noHints: 0 });
+    expect(parsed.stats.easy).toEqual({ completed: 9, noHints: 6, bestMs: null }); // untouched
+    expect(parsed.stats.medium).toEqual({ completed: 0, noHints: 0, bestMs: null });
+    expect(parsed.stats.hard).toEqual({ completed: 0, noHints: 0, bestMs: null });
+    expect(parsed.stats.expert).toEqual({ completed: 0, noHints: 0, bestMs: null });
     appData.stats.easy = { completed: 1.5, noHints: 0 };
-    expect(parseAppData(JSON.stringify(appData)).stats.easy).toEqual({ completed: 0, noHints: 0 });
+    expect(parseAppData(JSON.stringify(appData)).stats.easy).toEqual({ completed: 0, noHints: 0, bestMs: null });
   });
 
   it('falls back on an unknown theme, difficulty or custom setting', () => {
@@ -122,8 +122,8 @@ describe('defaults and damaged documents', () => {
   });
 
   it('totalStats adds the four difficulties', () => {
-    expect(totalStats(sampleData().stats)).toEqual({ completed: 13, noHints: 8 });
-    expect(totalStats(emptyStats())).toEqual({ completed: 0, noHints: 0 });
+    expect(totalStats(sampleData().stats)).toEqual({ completed: 13, noHints: 8, bestMs: null });
+    expect(totalStats(emptyStats())).toEqual({ completed: 0, noHints: 0, bestMs: null });
   });
 });
 

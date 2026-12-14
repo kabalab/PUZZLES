@@ -75,6 +75,14 @@ interface Target {
   size: number | undefined;
 }
 
+/** One undoable board state (cells + which kings Reveal locked). */
+interface BoardSnapshot {
+  cells: Uint8Array;
+  revealed: number[];
+}
+
+const HISTORY_LIMIT = 400;
+
 export class Store {
   data: AppData;
   /** The level or custom game in hand (the "main" slot). */
@@ -99,6 +107,10 @@ export class Store {
   private epoch = 0;
   /** How many times the board has been edited (lets a drag skip redraws that change nothing). */
   private edits = 0;
+  private undoStack: BoardSnapshot[] = [];
+  private redoStack: BoardSnapshot[] = [];
+  /** Board before the current finger stroke; pushed to undo when the stroke changes something. */
+  private strokeBase: BoardSnapshot | null = null;
   /** Taps, double taps and drags on the board. The rules are in gesture.ts. */
   private readonly gesture = new BoardGesture({
     stateOf: (cell) => this.cellState(cell),
@@ -226,6 +238,7 @@ export class Store {
     if (leaving) leaving.elapsedMs = this.clock.elapsedMs();
     this.clock.pause();
     this.gesture.reset();
+    this.clearHistory();
     this.active = slot;
     this.view = freshView();
     this.clock.reset(this.game?.elapsedMs ?? 0);
@@ -364,6 +377,36 @@ export class Store {
     this.updateSetting('glyph', glyph);
   }
 
+  setDancingCat(enabled: boolean): void {
+    this.updateSetting('dancingCat', enabled);
+  }
+
+  get canUndo(): boolean {
+    return !!this.game && !this.game.solved && this.undoStack.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return !!this.game && !this.game.solved && this.redoStack.length > 0;
+  }
+
+  undo(): void {
+    const game = this.game;
+    const previous = this.undoStack.pop();
+    if (!game || game.solved || previous === undefined) return;
+    this.redoStack.push(this.snapshot(game));
+    this.restore(game, previous);
+    this.afterHistoryJump();
+  }
+
+  redo(): void {
+    const game = this.game;
+    const next = this.redoStack.pop();
+    if (!game || game.solved || next === undefined) return;
+    this.undoStack.push(this.snapshot(game));
+    this.restore(game, next);
+    this.afterHistoryJump();
+  }
+
   /**
    * Change the standard difficulty at any time. A standard puzzle in hand belongs to the old
    * difficulty, so it is dropped (callers confirm first when hasUnsavedProgress('standard')).
@@ -375,6 +418,8 @@ export class Store {
     if (this.main && this.main.mode === 'standard') {
       this.main = null;
       if (this.active === 'main') {
+        this.clearHistory();
+        this.gesture.reset();
         this.view = freshView();
         this.clock.reset(0);
       }
@@ -479,6 +524,7 @@ export class Store {
     this.active = 'main';
     this.view = freshView();
     this.gesture.reset();
+    this.clearHistory();
     this.clock.reset(0);
     if (this.clockWanted) this.resumeClock();
     this.persist();
@@ -515,6 +561,42 @@ export class Store {
     if (settings.autoMark) refreshAutoMarks(game, true);
   }
 
+  private snapshot(game: GameState): BoardSnapshot {
+    return { cells: game.cells.slice(), revealed: Array.from(game.revealed) };
+  }
+
+  private restore(game: GameState, snap: BoardSnapshot): void {
+    game.cells.set(snap.cells);
+    game.revealed = new Set(snap.revealed);
+    refreshAutoMarks(game, this.data.settings.autoMark);
+  }
+
+  private clearHistory(): void {
+    this.undoStack.length = 0;
+    this.redoStack.length = 0;
+    this.strokeBase = null;
+  }
+
+  private pushUndo(base: BoardSnapshot): void {
+    this.undoStack.push(base);
+    if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
+    this.redoStack.length = 0;
+  }
+
+  private afterHistoryJump(): void {
+    this.strokeBase = null;
+    this.gesture.reset();
+    this.view.hint = null;
+    this.view.notice = null;
+    this.view.revealedFlash = null;
+    this.view.lockedFlash = null;
+    this.view.selected = null;
+    this.edits++;
+    this.bump();
+    this.persist();
+    this.emit();
+  }
+
   private putOnCell(cell: number, to: 'empty' | 'mark' | 'king'): void {
     const game = this.game as GameState;
     const previous = game.cells[cell] as number;
@@ -529,6 +611,8 @@ export class Store {
   }
 
   private finishGesture(changed: boolean): void {
+    if (changed && this.strokeBase) this.pushUndo(this.strokeBase);
+    this.strokeBase = null;
     const game = this.game;
     if (changed && game && !game.solved) this.persist();
   }
@@ -540,6 +624,7 @@ export class Store {
   touchDown(cell: number, now: number): void {
     const game = this.game;
     if (!game || game.solved || this.gesture.busy || !Number.isInteger(cell) || cell < 0 || cell >= game.cells.length) return;
+    this.strokeBase = this.snapshot(game);
     this.view.selected = cell;
     this.view.hint = null;
     this.view.notice = null;
@@ -580,6 +665,7 @@ export class Store {
   tap(cell: number): void {
     const game = this.game;
     if (!game || game.solved) return;
+    const base = this.snapshot(game);
     const previous = game.cells[cell] as number;
     const outcome = tapCell(game, cell);
     this.view.selected = cell;
@@ -589,6 +675,7 @@ export class Store {
     this.view.lockedFlash = outcome === 'locked' ? cell : null;
     this.bump();
     if (outcome === 'changed') {
+      this.pushUndo(base);
       const next = game.cells[cell] as number;
       if (next === MARK || (next === EMPTY && isMarkValue(previous))) hapticTap();
       if (next === KING) this.afterKingPlaced(cell);
@@ -635,7 +722,9 @@ export class Store {
       kings: kingsOf(game),
     });
     if (!choice) return;
+    const base = this.snapshot(game);
     placeRevealed(game, choice.cell, choice.remove);
+    this.pushUndo(base);
     this.afterKingPlaced(choice.cell, { verify: false });
     this.view.selected = choice.cell;
     this.view.hint = null;
@@ -660,6 +749,7 @@ export class Store {
     if (!game) return;
     restartGame(game);
     this.gesture.reset();
+    this.clearHistory();
     this.view = { ...freshView(), tick: this.view.tick + 1 };
     this.persist();
     this.emit();
@@ -681,6 +771,7 @@ export class Store {
     this.epoch++;
     this.deps.source.cancel();
     this.gesture.reset();
+    this.clearHistory();
     this.main = null;
     this.dailyGame = null;
     this.active = 'main';
@@ -705,6 +796,7 @@ export class Store {
       const stats = this.data.stats[game.puzzle.difficulty];
       stats.completed += 1;
       if (noHints) stats.noHints += 1;
+      if (stats.bestMs === null || game.elapsedMs < stats.bestMs) stats.bestMs = game.elapsedMs;
     } else if (game.mode === 'daily' && game.date) {
       // a daily has its own record: the time it took, and whether it needed help
       const record = this.data.dailies[dailyKey(game.date, game.puzzle.difficulty)];

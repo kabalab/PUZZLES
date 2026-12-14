@@ -1,9 +1,9 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, m as mountGame } from "./mountGame-DYg6tD00.js";
-import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-DHexBx0l.js";
-import { S as SeededRandom, h as hapticTap, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-yxOQlt48.js";
+import { i as isDifficulty, m as mountGame } from "./mountGame-68FuYYFs.js";
+import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-CWuCPVff.js";
+import { S as SeededRandom, h as hapticTap, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-C7htdemX.js";
 const cellRow = (cell, size) => Math.floor(cell / size);
 const cellCol = (cell, size) => cell % size;
 const cellAt = (row, col, size) => row * size + col;
@@ -345,7 +345,7 @@ function satisfiesRules(puzzle, bridges) {
   return isConnected(puzzle, bridges);
 }
 const isSolved = (puzzle, board) => satisfiesRules(puzzle, board.bridges);
-function corridorHintId$1(puzzle, corridor) {
+function corridorHintId(puzzle, corridor) {
   return puzzle.atoms.length + corridor;
 }
 function findConflicts(puzzle, board) {
@@ -355,8 +355,8 @@ function findConflicts(puzzle, board) {
     if (board.bridges[c] <= 0) continue;
     for (const other of crossings[c]) {
       if (board.bridges[other] > 0) {
-        bad.add(corridorHintId$1(puzzle, c));
-        bad.add(corridorHintId$1(puzzle, other));
+        bad.add(corridorHintId(puzzle, c));
+        bad.add(corridorHintId(puzzle, other));
       }
     }
   }
@@ -369,7 +369,7 @@ function findWrongCells(puzzle, board) {
   const wrong = [];
   for (let c = 0; c < board.bridges.length; c++) {
     const value = board.bridges[c];
-    if (value !== 0 && value !== puzzle.solution[c]) wrong.push(corridorHintId$1(puzzle, c));
+    if (value !== 0 && value !== puzzle.solution[c]) wrong.push(corridorHintId(puzzle, c));
   }
   return wrong;
 }
@@ -978,9 +978,9 @@ function atomsHint(puzzle, board) {
       return {
         text: explain(puzzle, pick),
         tone: "info",
-        targets: [corridorHintId$1(puzzle, pick.corridor)],
+        targets: [corridorHintId(puzzle, pick.corridor)],
         related: pick.change.reasonAtoms,
-        answer: { cell: corridorHintId$1(puzzle, pick.corridor), value: "ink" }
+        answer: { cell: corridorHintId(puzzle, pick.corridor), value: "ink" }
       };
     }
   }
@@ -994,9 +994,9 @@ function atomsHint(puzzle, board) {
         return {
           text: `If the link between ${atomName(puzzle.corridors[corridor2].a)} and ${atomName(puzzle.corridors[corridor2].b)} were ${value}, a rule would break. It must be ${answer}.`,
           tone: "info",
-          targets: [corridorHintId$1(puzzle, corridor2)],
+          targets: [corridorHintId(puzzle, corridor2)],
           related: trial.failure?.cells.slice(0, 4) ?? [],
-          answer: { cell: corridorHintId$1(puzzle, corridor2), value: "ink" }
+          answer: { cell: corridorHintId(puzzle, corridor2), value: "ink" }
         };
       }
     }
@@ -1007,7 +1007,7 @@ function atomsHint(puzzle, board) {
   return {
     text: `Look at the link between ${atomName(corridor.a)} at ${cellName(puzzle.atoms[corridor.a].cell, puzzle.n)} and ${atomName(corridor.b)}. It needs a longer chain of thought.`,
     tone: "info",
-    targets: [corridorHintId$1(puzzle, open)],
+    targets: [corridorHintId(puzzle, open)],
     related: [corridor.a, corridor.b]
   };
 }
@@ -1016,14 +1016,14 @@ function atomsReveal(puzzle, board) {
     if (board.bridges[c] !== 0 && board.bridges[c] !== puzzle.solution[c]) {
       const bridges = board.bridges.slice();
       bridges[c] = puzzle.solution[c];
-      return { board: { bridges }, cells: [corridorHintId$1(puzzle, c)] };
+      return { board: { bridges }, cells: [corridorHintId(puzzle, c)] };
     }
   }
   for (let c = 0; c < board.bridges.length; c++) {
     if (board.bridges[c] !== puzzle.solution[c]) {
       const bridges = board.bridges.slice();
       bridges[c] = puzzle.solution[c];
-      return { board: { bridges }, cells: [corridorHintId$1(puzzle, c)] };
+      return { board: { bridges }, cells: [corridorHintId(puzzle, c)] };
     }
   }
   return null;
@@ -1437,16 +1437,12 @@ function withBridges(puzzle, pairs) {
   }
   return { bridges };
 }
-function corridorHintId(puzzle, corridor) {
-  return puzzle.atoms.length + corridor;
-}
 function atomsTutorial() {
   const square = puzzleFrom(
     5,
     [cellAt(1, 1, 5), cellAt(1, 3, 5), cellAt(3, 1, 5), cellAt(3, 3, 5)],
     /* @__PURE__ */ new Set(["0-1", "0-2", "1-3", "2-3"])
   );
-  const firstLink = corridorIndex(square, 0, 1);
   const pair = puzzleFrom(4, [cellAt(1, 0, 4), cellAt(1, 3, 4)], /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set(["0-1"]));
   const plus = puzzleFrom(
     5,
@@ -1461,59 +1457,27 @@ function atomsTutorial() {
   ]) : atomsDefinition.newBoard(plus);
   return [
     {
-      title: "Atoms and bridges",
-      text: "Each circle is an atom. Its number is how many bridge ends must touch it. Bridges run in a straight line between two atoms with empty space between them.",
-      task: "Tap the space between the top two atoms (or drag from one to the other) to place a single bridge.",
-      doneText: "One bridge on that link. Tap again for a double, and again to clear.",
-      stage: {
-        puzzle: square,
-        highlight: firstLink >= 0 ? [corridorHintId(square, firstLink)] : void 0,
-        related: [0, 1],
-        goal: (board) => firstLink >= 0 && board.bridges[firstLink] >= 1
-      }
+      title: "Match each atom’s number",
+      stage: { puzzle: square }
     },
     {
-      title: "Match the numbers",
-      text: "When every atom has exactly as many bridge ends as its number, and the bridges form one connected network, the puzzle is solved.",
-      task: "Finish this square: one single bridge on each of the four sides.",
-      doneText: "Each atom needs 2, and the four sides give them that — one network.",
-      stage: {
-        puzzle: square,
-        board: withBridges(square, [[0, 1, 1]])
-      }
-    },
-    {
-      title: "Double bridges",
-      text: "Some links need two bridges. Tap a link once for a single, again for a double, and again to clear it. An atom that needs 2 can use one double bridge or two singles.",
-      task: "These two atoms each need 2, and they only connect to each other. Place a double bridge between them.",
-      doneText: "A double bridge counts as two for each atom.",
+      title: "Links can be double",
       stage: {
         puzzle: pair,
-        highlight: pair.corridors.length > 0 ? [corridorHintId(pair, 0)] : void 0,
-        related: [0, 1],
         goal: (board) => board.bridges.some((value) => value === 2)
       }
     },
     {
       title: "Bridges never cross",
-      text: "Two bridges that pass through the same empty cell are crossing — that is illegal and those links turn red. The north–south and east–west bridges through the middle already cross.",
-      task: "Clear both red middle bridges (tap each until empty). Then draw the four outer bridges around the centre instead.",
-      doneText: "Around the outside works; through the middle crosses. That is the rule.",
       stage: {
         puzzle: plus,
         board: crossBoard,
-        highlight: crossVertical >= 0 && crossHorizontal >= 0 ? [corridorHintId(plus, crossVertical), corridorHintId(plus, crossHorizontal)] : void 0,
-        related: [0, 1, 2, 3],
         goal: (board, puzzle) => {
           if (crossVertical >= 0 && board.bridges[crossVertical] > 0) return false;
           if (crossHorizontal >= 0 && board.bridges[crossHorizontal] > 0) return false;
           return atomsDefinition.isSolved(puzzle, board);
         }
       }
-    },
-    {
-      title: "Ready",
-      text: "Larger boards use the same ideas: match every number, never cross, keep one network. Hint explains a sure next bridge; Reveal fills one correct link."
     }
   ];
 }

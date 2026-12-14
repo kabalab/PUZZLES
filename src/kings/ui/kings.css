@@ -134,3 +134,20 @@
     height: 72px;
   }
 }
+
+/* optional win celebration (Settings → Dance on win): glyph-matched GIF, random clip */
+.dance-cat-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  padding-bottom: min(28vh, 220px);
+}
+.dance-cat {
+  width: clamp(200px, 58vw, 360px);
+  height: auto;
+  max-height: min(52vh, 380px);
+  object-fit: contain;
+}

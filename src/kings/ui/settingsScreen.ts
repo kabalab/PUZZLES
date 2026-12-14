@@ -42,6 +42,12 @@ export function createSettingsScreen(context: AppContext): Screen {
             () => settings().autoMark,
             (on) => store.setAutoMark(on),
           ),
+          createToggleRow(
+            'Dance on win',
+            'When you finish a puzzle, show a dancing version of your king icon on the completion card (a random clip each time). Off by default.',
+            () => settings().dancingCat,
+            (on) => store.setDancingCat(on),
+          ),
         ],
       },
     ],

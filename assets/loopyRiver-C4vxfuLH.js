@@ -1,9 +1,9 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, m as mountGame } from "./mountGame-DYg6tD00.js";
-import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-DHexBx0l.js";
-import { S as SeededRandom, h as hapticTap, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-yxOQlt48.js";
+import { i as isDifficulty, m as mountGame } from "./mountGame-68FuYYFs.js";
+import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-CWuCPVff.js";
+import { S as SeededRandom, h as hapticTap, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-C7htdemX.js";
 const geometryCache = /* @__PURE__ */ new Map();
 function boardGeometry(size) {
   const cached = geometryCache.get(size);
@@ -1165,20 +1165,13 @@ function loopyTutorial() {
     [8, 9],
     [6, 10]
   ]);
-  const crossEdge = edgeBetween(boardGeometry(4), 1, 5);
   return [
     {
-      title: "Draw the river",
-      text: "The river is one closed loop. It runs from the middle of a cell to the middle of a neighbour, up, down, left or right, and passes through every open cell exactly once. Drag from cell to cell to draw it, and drag back over a line to take it away.",
-      task: "Draw a loop through all four cells.",
-      doneText: "A closed loop through every cell: solved.",
+      title: "One loop through every cell",
       stage: { puzzle: square }
     },
     {
-      title: "Blocked cells",
-      text: "A blocked cell is left out: the river never enters it. Every other cell is on the loop, so each open cell has exactly two lines, one in and one out.",
-      task: "Finish the river around the blocked cell in the middle.",
-      doneText: "Every open cell has its two lines.",
+      title: "Blocked cells are skipped",
       stage: {
         puzzle: ring,
         board: withLines(ring, [
@@ -1191,25 +1184,7 @@ function loopyTutorial() {
       }
     },
     {
-      title: "Walls and crosses",
-      text: "The river never crosses a wall, the thick bars between cells. When you know the river cannot use a side of a cell, tap near that side to put a cross on it; tap it again to clear it.",
-      task: "The highlighted cell already has its two lines, so the river cannot leave through its top. Tap near its top side to cross it.",
-      doneText: "Crossed: that side is ruled out.",
-      stage: {
-        puzzle: walled,
-        board: withLines(walled, [
-          [5, 6],
-          [5, 9]
-        ]),
-        highlight: [5],
-        goal: (board) => board.edges[crossEdge] === CROSS
-      }
-    },
-    {
-      title: "One loop",
-      text: "The lines must make one single loop. A small closed loop that leaves cells out turns red, and so does a cell with three lines. Corners are a good start: a corner cell has only two sides, so the river uses both.",
-      task: "Finish the river on this board.",
-      doneText: "One loop through every cell: that is a solved board.",
+      title: "Walls cannot be crossed",
       stage: {
         puzzle: walled,
         board: withLines(walled, [
@@ -1218,10 +1193,6 @@ function loopyTutorial() {
           [4, 8]
         ])
       }
-    },
-    {
-      title: "Ready",
-      text: "Bigger boards work the same way. If you get stuck, Hint shows where the next line goes and explains why, and warns you first if something on the board is wrong."
     }
   ];
 }

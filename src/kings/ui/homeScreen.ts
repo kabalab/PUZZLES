@@ -3,6 +3,7 @@ import { ICONS, KING_SVG } from './glyphs';
 import type { AppContext } from './kingsApp';
 import { createSegmentedControl } from '../../common/ui/components';
 import { capitalize, createElement } from '../../common/ui/dom';
+import { formatDuration } from '../../common/utils/stopwatch';
 import type { Screen } from './screen';
 
 export const DIFFICULTY_OPTIONS = DIFFICULTIES.map((difficulty) => ({ value: difficulty, label: capitalize(difficulty) }));
@@ -38,13 +39,15 @@ export function createHomeScreen(context: AppContext): Screen {
   // the counters of the difficulty selected above (each difficulty keeps its own)
   const completed = createElement('div', { class: 'value', 'data-stat': 'completed' }, '0');
   const noHints = createElement('div', { class: 'value', 'data-stat': 'no-hints' }, '0');
+  const bestTime = createElement('div', { class: 'value', 'data-stat': 'best-time' }, '\u2013');
   const statCard = createElement(
     'button',
     { type: 'button', class: 'stat-card', 'aria-label': 'Statistics' },
     createElement('div', null, completed, createElement('div', { class: 'label' }, 'Completed')),
     createElement('div', null, noHints, createElement('div', { class: 'label' }, 'No hints')),
+    createElement('div', null, bestTime, createElement('div', { class: 'label' }, 'Best time')),
   );
-  statCard.style.setProperty('--cols', '2');
+  statCard.style.setProperty('--cols', '3');
 
   const dailyChip = createElement('span', { class: 'chip chip-accent', 'data-stat': 'daily-done' }, '0/4');
   const streakCount = createElement('span', { 'data-stat': 'streak' }, '0');
@@ -153,8 +156,10 @@ export function createHomeScreen(context: AppContext): Screen {
       streakChip.classList.toggle('lit', streak > 0);
       streakChip.setAttribute('aria-label', `${streak}-day daily streak`);
       difficulty.setValue(store.difficulty);
-      completed.textContent = String(store.currentStats.completed);
-      noHints.textContent = String(store.currentStats.noHints);
+      const stats = store.currentStats;
+      completed.textContent = String(stats.completed);
+      noHints.textContent = String(stats.noHints);
+      bestTime.textContent = stats.bestMs === null ? '\u2013' : formatDuration(stats.bestMs);
     },
   };
 }

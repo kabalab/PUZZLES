@@ -134,3 +134,19 @@
     height: 72px;
   }
 }
+
+/* optional win celebration (Settings → Dancing cat on win): stationary animated GIF */
+.dance-cat-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  padding-bottom: min(28vh, 220px);
+}
+.dance-cat {
+  width: clamp(200px, 58vw, 360px);
+  height: auto;
+  object-fit: contain;
+}

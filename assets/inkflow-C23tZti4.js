@@ -1,9 +1,9 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, S as Session, D as DIFFICULTY_OPTIONS, e as entryButton, m as mountGame } from "./mountGame-DYg6tD00.js";
-import { i as isPlainObject, a as isIntegerInRange, v as mixSeed, g as registerThemeExtension, u as siteTheme, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, t as applyTheme } from "./index-DHexBx0l.js";
-import { S as SeededRandom, r as randomSeed, h as hapticTap, f as formatDuration, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-yxOQlt48.js";
+import { i as isDifficulty, S as Session, D as DIFFICULTY_OPTIONS, e as entryButton, m as mountGame } from "./mountGame-68FuYYFs.js";
+import { i as isPlainObject, a as isIntegerInRange, v as mixSeed, g as registerThemeExtension, u as siteTheme, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, t as applyTheme } from "./index-CWuCPVff.js";
+import { S as SeededRandom, r as randomSeed, h as hapticTap, f as formatDuration, d as createPickerRow, g as createToggleRow } from "./tutorialScreen-C7htdemX.js";
 const BLANK = 0;
 const INK_A = 1;
 const INK_B = 2;
@@ -1424,8 +1424,8 @@ const inkflowDefinition = {
 };
 function nextValue(puzzle, current) {
   if (current === BLANK || current === AUTO_MARK) return INK_A;
-  if (current === INK_A) return puzzle.inks === 2 ? INK_B : DOT;
-  if (current === INK_B) return DOT;
+  if (current === INK_A) return BLANK;
+  if (current === INK_B) return puzzle.inks === 2 ? DOT : BLANK;
   return BLANK;
 }
 function withAssist(puzzle, board) {
@@ -1871,13 +1871,24 @@ function createInkBoardView(host, options = {}) {
     inkPathA.style.display = pathA ? "" : "none";
     inkPathB.style.display = pathB ? "" : "none";
   }
+  const DOUBLE_TAP_MS = 350;
+  const HOLD_MS = 450;
   let stroke = null;
+  let pending = null;
+  let lastTap = null;
+  let strokeOpen = false;
+  let holdTimer = null;
   const cellAt = (x, y, rect) => {
     const col = Math.floor((x - rect.left) / rect.width * size);
     const row = Math.floor((y - rect.top) / rect.height * size);
     if (col < 0 || row < 0 || col >= size || row >= size) return -1;
     return row * size + col;
   };
+  function clearHoldTimer() {
+    if (holdTimer === null) return;
+    clearTimeout(holdTimer);
+    holdTimer = null;
+  }
   function setCellValue(cell, value) {
     const board = host.board();
     if (board.cells[cell] === value) return false;
@@ -1900,14 +1911,64 @@ function createInkBoardView(host, options = {}) {
       if (currentValue !== BLANK && setCellValue(cell, BLANK)) hapticTap();
     } else if ((currentValue === BLANK || currentValue === AUTO_MARK) && setCellValue(cell, stroke.value)) hapticTap();
   }
+  function beginOpenStroke() {
+    if (strokeOpen) return;
+    strokeOpen = true;
+    host.beginStroke();
+  }
   function endStroke() {
-    if (!stroke) return;
+    clearHoldTimer();
     stroke = null;
+    pending = null;
+    if (!strokeOpen) return;
+    strokeOpen = false;
     if (host.setting("assist", false)) {
       const puzzle = host.puzzle();
       host.setBoard(withAssist(puzzle, host.board()));
     }
     host.endStroke();
+  }
+  function applyTap(cell) {
+    const puzzle = host.puzzle();
+    if (isLocked(puzzle, cell)) return;
+    const now = performance.now();
+    const doubled = !!lastTap && lastTap.cell === cell && now - lastTap.time < DOUBLE_TAP_MS;
+    if (doubled) {
+      const currentValue = host.board().cells[cell];
+      let next;
+      if (puzzle.inks === 2) {
+        next = currentValue === INK_B ? DOT : INK_B;
+      } else {
+        next = currentValue === DOT ? BLANK : DOT;
+      }
+      if (setCellValue(cell, next)) hapticTap();
+      lastTap = null;
+      return;
+    }
+    const value = nextValue(puzzle, host.board().cells[cell]);
+    if (setCellValue(cell, value)) hapticTap();
+    lastTap = { cell, time: now };
+  }
+  function startDrag(from, to, rect, paintValue = INK_A) {
+    clearHoldTimer();
+    const startValue = host.board().cells[from];
+    const erase = paintValue === INK_A && (isInk(startValue) || startValue === DOT);
+    stroke = { value: erase ? BLANK : paintValue, erase, start: from, last: from, rect };
+    lastTap = null;
+    pending = null;
+    paintCell(from);
+    if (to !== from) {
+      stroke.last = to;
+      paintCell(to);
+    }
+  }
+  function startHoldPaint(cell, rect) {
+    holdTimer = null;
+    if (!pending || pending.cell !== cell) return;
+    stroke = { value: INK_B, erase: false, start: cell, last: cell, rect };
+    lastTap = null;
+    pending = null;
+    paintCell(cell);
   }
   boardElement.addEventListener("pointerdown", (event) => {
     if (!current || current.solved || event.button > 0) return;
@@ -1925,12 +1986,20 @@ function createInkBoardView(host, options = {}) {
       boardElement.setPointerCapture(event.pointerId);
     } catch {
     }
-    host.beginStroke();
-    const value = nextValue(puzzle, host.board().cells[cell]);
-    stroke = { value, erase: value === BLANK, start: cell, last: cell, rect };
-    paintCell(cell);
+    beginOpenStroke();
+    pending = { cell, rect };
+    stroke = null;
+    clearHoldTimer();
+    if (puzzle.inks === 2) {
+      holdTimer = setTimeout(() => startHoldPaint(cell, rect), HOLD_MS);
+    }
   });
   boardElement.addEventListener("pointermove", (event) => {
+    if (pending) {
+      const cell2 = cellAt(event.clientX, event.clientY, pending.rect);
+      if (cell2 >= 0 && cell2 !== pending.cell) startDrag(pending.cell, cell2, pending.rect);
+      return;
+    }
     if (!stroke) return;
     const cell = cellAt(event.clientX, event.clientY, stroke.rect);
     if (cell !== stroke.last && cell >= 0) {
@@ -1938,7 +2007,14 @@ function createInkBoardView(host, options = {}) {
       paintCell(cell);
     }
   });
-  const finish2 = () => endStroke();
+  const finish2 = () => {
+    clearHoldTimer();
+    if (pending) {
+      applyTap(pending.cell);
+      pending = null;
+    }
+    endStroke();
+  };
   boardElement.addEventListener("pointerup", finish2);
   boardElement.addEventListener("pointercancel", finish2);
   boardElement.addEventListener("lostpointercapture", finish2);
@@ -1963,6 +2039,13 @@ function createInkBoardView(host, options = {}) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       host.commit(setCell(host.board(), focusCell, nextValue(puzzle, host.board().cells[focusCell])));
+    } else if (event.key === "2" && puzzle.inks === 2) {
+      event.preventDefault();
+      host.commit(setCell(host.board(), focusCell, INK_B));
+    } else if (event.key === "." || event.key === "x" || event.key === "X") {
+      event.preventDefault();
+      const currentValue = host.board().cells[focusCell];
+      host.commit(setCell(host.board(), focusCell, currentValue === DOT ? BLANK : DOT));
     } else if (event.key === "Backspace" || event.key === "Delete") {
       event.preventDefault();
       host.commit(setCell(host.board(), focusCell, BLANK));
@@ -2592,36 +2675,17 @@ function sketch(rows) {
 function start(puzzle, rows) {
   const board = inkflowDefinition.newBoard(puzzle);
   const text = [...rows.join("")];
-  return { cells: board.cells.map((value, i) => ({ a: INK_A, b: INK_B, x: DOT })[text[i]] ?? value) };
-}
-function ringOf(size, centre) {
-  const row = Math.floor(centre / size);
-  const col = centre % size;
-  const out = [];
-  for (let dr = -1; dr <= 1; dr++) {
-    for (let dc = -1; dc <= 1; dc++) {
-      const r = row + dr;
-      const c = col + dc;
-      if ((dr !== 0 || dc !== 0) && r >= 0 && r < size && c >= 0 && c < size) out.push(r * size + c);
-    }
-  }
-  return out;
+  return { cells: board.cells.map((value, i) => ({ a: INK_A, b: INK_B })[text[i]] ?? value) };
 }
 const oneShape = (puzzle, board) => countComponents(puzzle.n, (i) => isInk(board.cells[i])) === 1;
 const noBlocks = (puzzle, board) => findConflicts(puzzle, board).length === 0;
 function inkflowTutorial() {
   const shape = sketch(["aa..", "....", "....", "..aa"]);
   const three = sketch(["aaa", ".o.", "..."]);
-  const threeOne = sketch(["aaaa", ".o.a", ".a.a", ".aaa"]);
   const block = sketch(["aa.", "a.a", "..a"]);
-  const twoInks = sketch(["aa..", ".o..", "..bb", "...."]);
-  const autoX = sketch(["a..", ".o.", "..."]);
   return [
     {
-      title: "One shape of ink",
-      text: "Ink some of the cells so that all the ink makes one single shape. Cells join along their sides, so there are no loose pieces. Tap a cell to ink it, or drag to paint several.",
-      task: "Join the two pieces of ink into one shape.",
-      doneText: "That is one shape. Every puzzle ends as one shape like this.",
+      title: "All ink is one shape",
       stage: {
         puzzle: shape,
         board: start(shape, ["aa..", "....", "....", "..aa"]),
@@ -2629,49 +2693,16 @@ function inkflowTutorial() {
       }
     },
     {
-      title: "Numbers count the ink",
-      text: "A number counts the ink in the eight cells around it, corners included, read in a circle. A 3 means three inked cells in one unbroken run.",
-      task: "Ink three cells in a row around the 3.",
-      doneText: "Right: three cells in one run.",
-      stage: { puzzle: three, highlight: ringOf(3, 4), related: [4] }
+      title: "Numbers count neighbouring ink",
+      stage: { puzzle: three }
     },
     {
-      title: "Several runs",
-      text: 'A number can have several digits, one for each separate run. "3 1" means a run of three and, apart from it, a single cell, with empty cells between them.',
-      task: "The run of three is there. Ink the single cell this 3 1 still needs.",
-      doneText: "A run of three and a run of one: 3 1.",
-      stage: { puzzle: threeOne, board: start(threeOne, ["aaaa", "...a", "...a", ".aaa"]), highlight: ringOf(4, 5), related: [5] }
-    },
-    {
-      title: "No thick patches",
-      text: "Ink may never fill a whole 2×2 square. Shapes are paths and branches, never blobs. A block that breaks a rule turns red.",
-      task: "Break up the 2×2 block: tap one of its cells until it is no longer inked.",
-      doneText: "No blocks left.",
-      stage: { puzzle: block, board: start(block, ["aa.", "aaa", "..a"]), goal: (board, puzzle) => noBlocks(puzzle, board) }
-    },
-    {
-      title: "Two inks",
-      text: "With two inks you draw two shapes, one in each colour. The two shapes may touch each other. A number’s digits are coloured: each colour counts only its own ink. A colour that is not shown counts 0. Tap a cell twice for the second ink.",
-      task: "Ink the cell the second colour’s 1 still needs.",
-      doneText: "Each colour is one shape, and the number counts both.",
-      stage: { puzzle: twoInks, board: start(twoInks, ["aa..", "....", "...b", "...."]), highlight: ringOf(4, 5), related: [5] }
-    },
-    {
-      title: "Auto-X",
-      text: "With Auto-X on (in Settings), a number that is finished crosses out the cells around it that must stay empty. A 0 crosses out all eight at once. Take the ink away and its crosses go too.",
-      task: "Ink one cell next to the 1 and watch the others get crossed out.",
-      doneText: "The 1 is finished, so the rest of its ring is crossed out.",
+      title: "No 2×2 blocks",
       stage: {
-        puzzle: autoX,
-        highlight: ringOf(3, 4),
-        related: [4],
-        settings: { [SETTING_AUTO_X]: true },
-        goal: (board) => board.cells.filter((value) => value === AUTO_MARK).length >= 7
+        puzzle: block,
+        board: start(block, ["aa.", "aaa", "..a"]),
+        goal: (board, puzzle) => noBlocks(puzzle, board)
       }
-    },
-    {
-      title: "Ribbon",
-      text: "Ribbon, on the home screen, is an endless strip of 6×6 boards. The ink along the bottom of one board carries on into the top of the next, which waits below with its numbers hidden until you finish the one above. Have fun!"
     }
   ];
 }
@@ -2707,7 +2738,10 @@ const inkflowUi = {
       title: "Two inks",
       body: "With two inks you draw two shapes, one in each colour. Each ink must form one single shape; the two inks are free to touch each other. The numbers are coloured: the digits in each ink’s colour describe the runs of that ink only. If a number shows only one colour, there is none of the other ink around it; a plain 0 means neither ink."
     },
-    { title: "Marking", body: "Tap a cell to ink it, tap again to mark it as empty, and again to clear it. Drag across cells to paint. Numbered cells are fixed. With Auto-X on, the cells around a finished number are crossed out for you." },
+    {
+      title: "Marking",
+      body: "Tap a cell to ink it, tap again to clear it. Drag across empty cells to paint, or drag across ink to wipe it away. Double-click a cell to mark it empty with a dot. With two inks: tap for the first colour, double-click or hold for the second, then tap again for a dot. Numbered cells are fixed. With Auto-X on, the cells around a finished number are crossed out for you."
+    },
     {
       title: "Ribbon",
       body: "The ribbon is an endless chain of 6×6 boards joined into one long strip. The ink you leave along the bottom of a board carries on into the top of the next, which you can see waiting below. Solve a board to reveal the next one’s numbers."

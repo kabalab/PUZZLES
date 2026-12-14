@@ -14,7 +14,9 @@
     "pages": "node scripts/sync-pages.mjs"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^22.0.0",
+    "gif-encoder-2": "^1.0.5",
     "typescript": "^5.9.0",
     "vite": "^7.0.0",
     "vitest": "^3.2.0"

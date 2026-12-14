@@ -133,6 +133,7 @@ function parseSettings(raw: unknown, fallback: Settings): Settings {
     verifyKings: typeof raw.verifyKings === 'boolean' ? raw.verifyKings : fallback.verifyKings,
     autoMark: typeof raw.autoMark === 'boolean' ? raw.autoMark : fallback.autoMark,
     glyph: isGlyph(raw.glyph) ? raw.glyph : fallback.glyph,
+    dancingCat: typeof raw.dancingCat === 'boolean' ? raw.dancingCat : fallback.dancingCat,
   };
 }
 
@@ -148,7 +149,9 @@ function parseStats(raw: unknown): Stats {
       isIntegerInRange(entry.noHints, 0, 1_000_000_000) &&
       entry.noHints <= entry.completed
     ) {
-      out[difficulty] = { completed: entry.completed, noHints: entry.noHints };
+      const bestMs =
+        typeof entry.bestMs === 'number' && Number.isFinite(entry.bestMs) && entry.bestMs >= 0 ? Math.round(entry.bestMs) : null;
+      out[difficulty] = { completed: entry.completed, noHints: entry.noHints, bestMs };
     }
   }
   return out;

@@ -1,7 +1,7 @@
 import { conflictingKings } from '../engine/board';
 import type { Difficulty } from '../engine/types';
 import { conflictsOf } from '../state/gameState';
-import { ICONS } from './glyphs';
+import { dancingCelebrationUrl, ICONS } from './glyphs';
 import type { AppContext } from './kingsApp';
 import { BoardView } from './boardView';
 import { createSegmentedControl, guardTapThrough } from '../../common/ui/components';
@@ -44,6 +44,8 @@ export function createGameScreen(context: AppContext): Screen {
   // a short note (for example "took off your king") appears briefly above the board instead
   const toast = createElement('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true });
 
+  const undoButton = actionButton('undo', 'Undo', ICONS.undo, () => store.undo());
+  const redoButton = actionButton('redo', 'Redo', ICONS.redo, () => store.redo());
   const hintButton = actionButton('hint', 'Hint', ICONS.hint, () => store.useHint());
   const revealButton = actionButton('reveal', 'Reveal', ICONS.reveal, () => store.useReveal());
   const restartButton = actionButton('restart', 'Restart', ICONS.restart, async () => {
@@ -174,7 +176,7 @@ export function createGameScreen(context: AppContext): Screen {
     'div',
     { class: 'play-area' },
     boardArea,
-    createElement('nav', { class: 'actions', 'aria-label': 'Actions' }, hintButton, revealButton, restartButton),
+    createElement('nav', { class: 'actions', 'aria-label': 'Actions' }, undoButton, redoButton, hintButton, revealButton, restartButton),
   );
 
   const element = createElement(
@@ -315,9 +317,21 @@ export function createGameScreen(context: AppContext): Screen {
     const title = daily ? 'Daily complete' : custom ? 'Puzzle complete' : `Level ${done.level} complete`;
     const subText = `${formatDuration(done.elapsedMs)}${done.noHints ? ' \u00b7 no hints used' : ' \u00b7 solved with a little help'}`;
     const streak = store.streak();
+    const dance = store.data.settings.dancingCat
+      ? createElement(
+          'div',
+          { class: 'dance-cat-stage', 'aria-hidden': 'true' },
+          createElement('img', {
+            class: 'dance-cat',
+            src: dancingCelebrationUrl(store.data.settings.glyph),
+            alt: '',
+          }),
+        )
+      : null;
     completionEl = createElement(
       'div',
       { class: 'modal docked', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      dance,
       createElement(
         'div',
         { class: 'card' },
@@ -377,12 +391,16 @@ export function createGameScreen(context: AppContext): Screen {
         levelEl.textContent = game.mode === 'custom' ? 'Custom' : game.mode === 'daily' ? 'Daily' : `Level ${game.level}`;
         renderSub();
         board.render(game, store.view, conflictingKings(conflictsOf(game)), store.data.settings.glyph);
+        undoButton.disabled = !store.canUndo;
+        redoButton.disabled = !store.canRedo;
         hintButton.disabled = game.solved;
         revealButton.disabled = game.solved;
         restartButton.disabled = game.solved;
       } else {
         levelEl.textContent = `Level ${store.level}`;
         subEl.textContent = capitalize(store.difficulty);
+        undoButton.disabled = true;
+        redoButton.disabled = true;
       }
       hintButton.hidden = !store.data.settings.hintEnabled;
       revealButton.hidden = !store.data.settings.revealEnabled;

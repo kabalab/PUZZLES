@@ -51,7 +51,7 @@ function solveByTaps(store: Store): void {
   }
 }
 
-const zero = { completed: 0, noHints: 0 };
+const zero = { completed: 0, noHints: 0, bestMs: null };
 
 describe('starting and tapping', () => {
   it('Play starts level 1 at the default difficulty and prefetches the next puzzle', async () => {
@@ -144,7 +144,7 @@ describe('completion and the per-difficulty counters', () => {
     await store.play();
     solveByTaps(store);
     expect(store.game!.solved).toBe(true);
-    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1, bestMs: 0 });
     for (const difficulty of ['medium', 'hard', 'expert'] as const) expect(store.data.stats[difficulty]).toEqual(zero);
     expect(store.view.completion).toMatchObject({ mode: 'standard', level: 1, noHints: true });
     expect(store.level).toBe(2);
@@ -205,7 +205,7 @@ describe('completion and the per-difficulty counters', () => {
     expect(store.game!.usedLogicHint).toBe(true);
     expect(store.view.hint).not.toBeNull();
     solveByTaps(store);
-    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0, bestMs: 0 });
     expect(store.view.completion?.noHints).toBe(false);
   });
 
@@ -221,7 +221,7 @@ describe('completion and the per-difficulty counters', () => {
       store.tap(cell);
       store.tap(cell);
     }
-    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0, bestMs: 0 });
   });
 
   it('a wrong king against the unique solution warns and counts as a hint when that mode is on', async () => {
@@ -239,7 +239,7 @@ describe('completion and the per-difficulty counters', () => {
     // finish with the real solution (clear wrong first)
     store.tap(wrong);
     solveByTaps(store);
-    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0, bestMs: 0 });
   });
 
   it('auto-X marks the row, column, region and neighbours of a placed king', async () => {
@@ -325,7 +325,7 @@ describe('completion and the per-difficulty counters', () => {
     await store.startLevel();
     expect(store.game!.level).toBe(2);
     solveByTaps(store);
-    expect(store.data.stats.easy).toEqual({ completed: 2, noHints: 2 });
+    expect(store.data.stats.easy).toEqual({ completed: 2, noHints: 2, bestMs: 0 });
 
     store.setDifficulty('medium');
     expect(store.level).toBe(1); // Medium starts from its own level 1
@@ -334,8 +334,8 @@ describe('completion and the per-difficulty counters', () => {
     expect(store.game!.level).toBe(1);
     store.useHint();
     solveByTaps(store); // a hinted Medium level
-    expect(store.data.stats.medium).toEqual({ completed: 1, noHints: 0 });
-    expect(store.data.stats.easy).toEqual({ completed: 2, noHints: 2 }); // Easy untouched
+    expect(store.data.stats.medium).toEqual({ completed: 1, noHints: 0, bestMs: 0 });
+    expect(store.data.stats.easy).toEqual({ completed: 2, noHints: 2, bestMs: 0 }); // Easy untouched
 
     expect(store.levelFor('easy')).toBe(3);
     expect(store.levelFor('medium')).toBe(2);
@@ -375,10 +375,10 @@ describe('completion and the per-difficulty counters', () => {
     store.useReveal();
     solveByTaps(store); // expert, revealed
     expect(store.data.stats).toEqual({
-      easy: { completed: 2, noHints: 1 },
+      easy: { completed: 2, noHints: 1, bestMs: 0 },
       medium: zero,
-      hard: { completed: 1, noHints: 1 },
-      expert: { completed: 1, noHints: 0 },
+      hard: { completed: 1, noHints: 1, bestMs: 0 },
+      expert: { completed: 1, noHints: 0, bestMs: 0 },
     });
   });
 });
@@ -436,7 +436,7 @@ describe('hints', () => {
       seen.add(latest as number);
     }
     expect(store.game!.solved).toBe(true);
-    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0 });
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0, bestMs: 0 });
   });
 
   it('Reveal replaces a mark and removes a wrong king that blocks it', async () => {
@@ -513,7 +513,7 @@ describe('restart', () => {
     expect(store.game!.usedLogicHint).toBe(true);
     expect(store.game!.usedReveal).toBe(true);
     solveByTaps(store);
-    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0 }); // not laundered
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 0, bestMs: 0 }); // not laundered
   });
 
   it('a restart of a clean level stays clean', async () => {
@@ -522,7 +522,7 @@ describe('restart', () => {
     store.tap(1);
     store.restart();
     solveByTaps(store);
-    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1, bestMs: 0 });
   });
 });
 
@@ -540,7 +540,7 @@ describe('difficulty', () => {
     expect(store.game).toBeNull();
     expect(rig.calls.cancel).toBeGreaterThan(cancelsBefore);
     expect(rig.calls.prefetch[rig.calls.prefetch.length - 1]?.difficulty).toBe('hard');
-    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1, bestMs: 0 });
     await store.play();
     expect(store.game!.puzzle.difficulty).toBe('hard');
     expect(store.game!.level).toBe(1); // Hard has its own counter
@@ -824,7 +824,7 @@ describe('persistence across app restarts', () => {
     solveByTaps(firstStore); // hard hinted
     await firstStore.flush();
     const secondStore = await rig.make();
-    expect(secondStore.data.stats).toEqual({ easy: { completed: 1, noHints: 1 }, medium: zero, hard: { completed: 1, noHints: 0 }, expert: zero });
+    expect(secondStore.data.stats).toEqual({ easy: { completed: 1, noHints: 1, bestMs: 0 }, medium: zero, hard: { completed: 1, noHints: 0, bestMs: 0 }, expert: zero });
     expect(secondStore.data.settings).toEqual(settings({ theme: 'light', revealEnabled: false }));
     expect(secondStore.difficulty).toBe('hard');
     expect(secondStore.game).toBeNull(); // the finished level is not resumed
@@ -947,7 +947,7 @@ describe('touch: taps, double taps and drags on the board', () => {
     solveByDoubleTaps(store);
     expect(store.game!.solved).toBe(true);
     expect(store.view.completion).toMatchObject({ mode: 'standard', level: 1, noHints: true });
-    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1 });
+    expect(store.data.stats.easy).toEqual({ completed: 1, noHints: 1, bestMs: 0 });
     expect(store.data.game).toBeNull();
   });
 
@@ -1188,5 +1188,78 @@ describe('delete all data', () => {
     store.subscribe(() => notified++);
     await store.deleteAllData();
     expect(notified).toBeGreaterThan(0);
+  });
+});
+
+describe('undo and redo', () => {
+  it('undoes and redoes a tap as one step', async () => {
+    const store = await harness().make();
+    await store.play();
+    expect(store.canUndo).toBe(false);
+    store.tap(0);
+    expect(store.game!.cells[0]).not.toBe(0);
+    expect(store.canUndo).toBe(true);
+    store.undo();
+    expect(store.game!.cells[0]).toBe(0);
+    expect(store.canRedo).toBe(true);
+    store.redo();
+    expect(store.game!.cells[0]).not.toBe(0);
+  });
+
+  it('undoes a reveal without clearing the hint flag', async () => {
+    const store = await harness().make();
+    await store.play();
+    store.useReveal();
+    const cell = Array.from(store.game!.revealed)[0] as number;
+    expect(store.game!.cells[cell]).toBe(KING);
+    expect(store.game!.usedReveal).toBe(true);
+    store.undo();
+    expect(store.game!.cells[cell]).not.toBe(KING);
+    expect(store.game!.revealed.has(cell)).toBe(false);
+    expect(store.game!.usedReveal).toBe(true);
+  });
+
+  it('clears history on restart', async () => {
+    const store = await harness().make();
+    await store.play();
+    store.tap(0);
+    expect(store.canUndo).toBe(true);
+    store.restart();
+    expect(store.canUndo).toBe(false);
+    expect(store.canRedo).toBe(false);
+  });
+});
+
+describe('best time', () => {
+  it('records the fastest numbered-level finish for that difficulty', async () => {
+    const store = await harness().make();
+    await store.play();
+    store.clock.reset(5000);
+    store.resumeClock();
+    store.pauseClock();
+    solveByTaps(store);
+    expect(store.data.stats.easy.bestMs).toBe(5000);
+
+    await store.startLevel();
+    store.clock.reset(3000);
+    store.resumeClock();
+    store.pauseClock();
+    solveByTaps(store);
+    expect(store.data.stats.easy.bestMs).toBe(3000);
+
+    await store.startLevel();
+    store.clock.reset(9000);
+    store.resumeClock();
+    store.pauseClock();
+    solveByTaps(store);
+    expect(store.data.stats.easy.bestMs).toBe(3000);
+  });
+
+  it('does not update best time for a custom puzzle', async () => {
+    const store = await harness().make();
+    store.setCustom({ difficulty: 'easy', size: 5 });
+    await store.startCustom();
+    solveByTaps(store);
+    expect(store.data.stats.easy.bestMs).toBeNull();
   });
 });

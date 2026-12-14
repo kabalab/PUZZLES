@@ -1,9 +1,9 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { i as isDifficulty, m as mountGame } from "./mountGame-DYg6tD00.js";
-import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-DHexBx0l.js";
-import { S as SeededRandom, h as hapticTap, d as createPickerRow } from "./tutorialScreen-yxOQlt48.js";
+import { i as isDifficulty, m as mountGame } from "./mountGame-68FuYYFs.js";
+import { v as mixSeed, i as isPlainObject, a as isIntegerInRange, g as registerThemeExtension, u as siteTheme, h as createElement, t as applyTheme } from "./index-CWuCPVff.js";
+import { S as SeededRandom, h as hapticTap, d as createPickerRow } from "./tutorialScreen-C7htdemX.js";
 const BLANK = 0;
 const COLOUR_A = 1;
 const COLOUR_B = 2;
@@ -1322,55 +1322,28 @@ function start(puzzle, rows) {
   };
 }
 function mamboTutorial() {
-  const paint = puzzleWithOpen(/* @__PURE__ */ new Set([2, 3]));
   const three = puzzleWithOpen(/* @__PURE__ */ new Set([2]));
   const balance = puzzleWithOpen(/* @__PURE__ */ new Set([8, 9]));
   const finish2 = puzzleWithOpen(/* @__PURE__ */ new Set([2, 3, 8, 9, 14, 15]));
   return [
     {
-      title: "Two colours",
-      text: "Every cell ends up one of two colours. Tap once for the first colour, again for the second, and again to clear. Drag across blank cells to paint the same colour.",
-      task: "Colour the two outlined cells: second colour, then first colour (two taps, then one tap).",
-      doneText: "The top row is balanced and has no three in a line.",
-      stage: {
-        puzzle: paint,
-        highlight: [2, 3],
-        goal: (board) => board.cells[2] === COLOUR_B && board.cells[3] === COLOUR_A
-      }
-    },
-    {
-      title: "No three in a line",
-      text: "Never put three cells of the same colour next to each other in a row or a column. When two of one colour already sit together, the next cell must flip.",
-      task: "The top row starts AA…. Fill the outlined cell with the other colour.",
-      doneText: "Two the same forces the third to flip.",
+      title: "No three alike in a line",
       stage: {
         puzzle: three,
         board: start(three, ["AA....", "......", "......", "......", "......", "......"]),
-        highlight: [2],
         goal: (board) => board.cells[2] === COLOUR_B
       }
     },
     {
-      title: "Half and half",
-      text: "Every row and every column must have exactly half of each colour. On a 6×6 board that means three of each.",
-      task: "Finish the second row. Fill both outlined blanks with the second colour so the row has three of each.",
-      doneText: "Three and three: the row is balanced. Columns follow the same rule.",
+      title: "Half of each colour per line",
       stage: {
         puzzle: balance,
-        highlight: [8, 9],
         goal: (board) => board.cells[8] === COLOUR_B && board.cells[9] === COLOUR_B
       }
     },
     {
-      title: "Unique lines",
-      text: "No two rows may be the same, and no two columns may be the same. That often settles the last open cells when balance and “no three” are not enough by themselves.",
-      task: "Fill every remaining blank so the whole board obeys all three rules.",
-      doneText: "Balanced, no three in a line, and every row and column unique: solved.",
-      stage: { puzzle: finish2, highlight: [2, 3, 8, 9, 14, 15] }
-    },
-    {
-      title: "Ready",
-      text: "Bigger Mambo boards use the same rules, plus = and ≠ on some borders (same colour / different colours). Fixed cells show corner marks; a circle means the first colour and a square means the second. Hint names a sure cell if you get stuck."
+      title: "Every row and column unique",
+      stage: { puzzle: finish2 }
     }
   ];
 }

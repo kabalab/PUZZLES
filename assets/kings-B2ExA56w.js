@@ -1,8 +1,8 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { r as randomSeed, S as SeededRandom, a as Stopwatch, h as hapticTap, c as createStreakBanner, b as createDailyList, f as formatDuration, d as createPickerRow, e as buildSettingsScreen, g as createToggleRow, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-yxOQlt48.js";
-import { e as emptyStreak, i as isPlainObject, p as parseStreak, a as isIntegerInRange, b as isDateKey, s as shiftDate, d as dailyKey, c as dateKey, l as liveStreak, r as recordFullDay, f as dailySeed, g as registerThemeExtension, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, m as formatDate, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-DHexBx0l.js";
+import { r as randomSeed, S as SeededRandom, a as Stopwatch, h as hapticTap, f as formatDuration, c as createStreakBanner, b as createDailyList, d as createPickerRow, e as buildSettingsScreen, g as createToggleRow, i as createTutorialScreen, w as webStorage } from "./tutorialScreen-C7htdemX.js";
+import { e as emptyStreak, i as isPlainObject, p as parseStreak, a as isIntegerInRange, b as isDateKey, s as shiftDate, d as dailyKey, c as dateKey, l as liveStreak, r as recordFullDay, f as dailySeed, g as registerThemeExtension, h as createElement, j as createSegmentedControl, I as ICONS, k as capitalize, m as formatDate, n as guardTapThrough, o as confirmSheet, q as openSheet, t as applyTheme, u as siteTheme } from "./index-CWuCPVff.js";
 const cellOf = (size, row, col) => row * size + col;
 const rowOf = (size, cell) => cell / size | 0;
 const colOf = (size, cell) => cell % size;
@@ -1967,7 +1967,7 @@ const KING_GLYPHS = [
 const SCHEMA_VERSION = 4;
 const PALETTE_SIZE = 15;
 function emptyStats() {
-  return Object.fromEntries(DIFFICULTIES.map((difficulty) => [difficulty, { completed: 0, noHints: 0 }]));
+  return Object.fromEntries(DIFFICULTIES.map((difficulty) => [difficulty, { completed: 0, noHints: 0, bestMs: null }]));
 }
 function totalStats(stats) {
   let completed = 0;
@@ -1976,7 +1976,7 @@ function totalStats(stats) {
     completed += stats[difficulty].completed;
     noHints += stats[difficulty].noHints;
   }
-  return { completed, noHints };
+  return { completed, noHints, bestMs: null };
 }
 function defaultSettings() {
   return {
@@ -1985,7 +1985,8 @@ function defaultSettings() {
     revealEnabled: true,
     verifyKings: false,
     autoMark: false,
-    glyph: "king"
+    glyph: "king",
+    dancingCat: false
   };
 }
 function defaultData() {
@@ -2084,7 +2085,8 @@ function parseSettings(raw, fallback) {
     revealEnabled: typeof raw.revealEnabled === "boolean" ? raw.revealEnabled : fallback.revealEnabled,
     verifyKings: typeof raw.verifyKings === "boolean" ? raw.verifyKings : fallback.verifyKings,
     autoMark: typeof raw.autoMark === "boolean" ? raw.autoMark : fallback.autoMark,
-    glyph: isGlyph(raw.glyph) ? raw.glyph : fallback.glyph
+    glyph: isGlyph(raw.glyph) ? raw.glyph : fallback.glyph,
+    dancingCat: typeof raw.dancingCat === "boolean" ? raw.dancingCat : fallback.dancingCat
   };
 }
 function parseStats(raw) {
@@ -2093,7 +2095,8 @@ function parseStats(raw) {
   for (const difficulty of DIFFICULTIES) {
     const entry = raw[difficulty];
     if (isPlainObject(entry) && isIntegerInRange(entry.completed, 0, 1e9) && isIntegerInRange(entry.noHints, 0, 1e9) && entry.noHints <= entry.completed) {
-      out[difficulty] = { completed: entry.completed, noHints: entry.noHints };
+      const bestMs = typeof entry.bestMs === "number" && Number.isFinite(entry.bestMs) && entry.bestMs >= 0 ? Math.round(entry.bestMs) : null;
+      out[difficulty] = { completed: entry.completed, noHints: entry.noHints, bestMs };
     }
   }
   return out;
@@ -2161,6 +2164,7 @@ async function loadData(storage) {
     return defaultData();
   }
 }
+const HISTORY_LIMIT = 400;
 class Store {
   constructor(deps, data) {
     __publicField(this, "deps");
@@ -2186,6 +2190,10 @@ class Store {
     __publicField(this, "epoch", 0);
     /** How many times the board has been edited (lets a drag skip redraws that change nothing). */
     __publicField(this, "edits", 0);
+    __publicField(this, "undoStack", []);
+    __publicField(this, "redoStack", []);
+    /** Board before the current finger stroke; pushed to undo when the stroke changes something. */
+    __publicField(this, "strokeBase", null);
     /** Taps, double taps and drags on the board. The rules are in gesture.ts. */
     __publicField(this, "gesture", new BoardGesture({
       stateOf: (cell) => this.cellState(cell),
@@ -2289,6 +2297,7 @@ class Store {
     if (leaving) leaving.elapsedMs = this.clock.elapsedMs();
     this.clock.pause();
     this.gesture.reset();
+    this.clearHistory();
     this.active = slot;
     this.view = freshView();
     this.clock.reset(this.game?.elapsedMs ?? 0);
@@ -2404,6 +2413,31 @@ class Store {
   setGlyph(glyph) {
     this.updateSetting("glyph", glyph);
   }
+  setDancingCat(enabled) {
+    this.updateSetting("dancingCat", enabled);
+  }
+  get canUndo() {
+    return !!this.game && !this.game.solved && this.undoStack.length > 0;
+  }
+  get canRedo() {
+    return !!this.game && !this.game.solved && this.redoStack.length > 0;
+  }
+  undo() {
+    const game = this.game;
+    const previous = this.undoStack.pop();
+    if (!game || game.solved || previous === void 0) return;
+    this.redoStack.push(this.snapshot(game));
+    this.restore(game, previous);
+    this.afterHistoryJump();
+  }
+  redo() {
+    const game = this.game;
+    const next = this.redoStack.pop();
+    if (!game || game.solved || next === void 0) return;
+    this.undoStack.push(this.snapshot(game));
+    this.restore(game, next);
+    this.afterHistoryJump();
+  }
   /**
    * Change the standard difficulty at any time. A standard puzzle in hand belongs to the old
    * difficulty, so it is dropped (callers confirm first when hasUnsavedProgress('standard')).
@@ -2415,6 +2449,8 @@ class Store {
     if (this.main && this.main.mode === "standard") {
       this.main = null;
       if (this.active === "main") {
+        this.clearHistory();
+        this.gesture.reset();
         this.view = freshView();
         this.clock.reset(0);
       }
@@ -2507,6 +2543,7 @@ class Store {
     this.active = "main";
     this.view = freshView();
     this.gesture.reset();
+    this.clearHistory();
     this.clock.reset(0);
     if (this.clockWanted) this.resumeClock();
     this.persist();
@@ -2537,6 +2574,37 @@ class Store {
     }
     if (settings.autoMark) refreshAutoMarks(game, true);
   }
+  snapshot(game) {
+    return { cells: game.cells.slice(), revealed: Array.from(game.revealed) };
+  }
+  restore(game, snap) {
+    game.cells.set(snap.cells);
+    game.revealed = new Set(snap.revealed);
+    refreshAutoMarks(game, this.data.settings.autoMark);
+  }
+  clearHistory() {
+    this.undoStack.length = 0;
+    this.redoStack.length = 0;
+    this.strokeBase = null;
+  }
+  pushUndo(base) {
+    this.undoStack.push(base);
+    if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
+    this.redoStack.length = 0;
+  }
+  afterHistoryJump() {
+    this.strokeBase = null;
+    this.gesture.reset();
+    this.view.hint = null;
+    this.view.notice = null;
+    this.view.revealedFlash = null;
+    this.view.lockedFlash = null;
+    this.view.selected = null;
+    this.edits++;
+    this.bump();
+    this.persist();
+    this.emit();
+  }
   putOnCell(cell, to) {
     const game = this.game;
     const previous = game.cells[cell];
@@ -2549,6 +2617,8 @@ class Store {
     if (isComplete(game)) this.complete(game);
   }
   finishGesture(changed) {
+    if (changed && this.strokeBase) this.pushUndo(this.strokeBase);
+    this.strokeBase = null;
     const game = this.game;
     if (changed && game && !game.solved) this.persist();
   }
@@ -2559,6 +2629,7 @@ class Store {
   touchDown(cell, now) {
     const game = this.game;
     if (!game || game.solved || this.gesture.busy || !Number.isInteger(cell) || cell < 0 || cell >= game.cells.length) return;
+    this.strokeBase = this.snapshot(game);
     this.view.selected = cell;
     this.view.hint = null;
     this.view.notice = null;
@@ -2595,6 +2666,7 @@ class Store {
   tap(cell) {
     const game = this.game;
     if (!game || game.solved) return;
+    const base = this.snapshot(game);
     const previous = game.cells[cell];
     const outcome = tapCell(game, cell);
     this.view.selected = cell;
@@ -2604,6 +2676,7 @@ class Store {
     this.view.lockedFlash = outcome === "locked" ? cell : null;
     this.bump();
     if (outcome === "changed") {
+      this.pushUndo(base);
       const next = game.cells[cell];
       if (next === MARK || next === EMPTY && isMarkValue(previous)) hapticTap();
       if (next === KING) this.afterKingPlaced(cell);
@@ -2647,7 +2720,9 @@ class Store {
       kings: kingsOf(game)
     });
     if (!choice) return;
+    const base = this.snapshot(game);
     placeRevealed(game, choice.cell, choice.remove);
+    this.pushUndo(base);
     this.afterKingPlaced(choice.cell, { verify: false });
     this.view.selected = choice.cell;
     this.view.hint = null;
@@ -2668,6 +2743,7 @@ class Store {
     if (!game) return;
     restartGame(game);
     this.gesture.reset();
+    this.clearHistory();
     this.view = { ...freshView(), tick: this.view.tick + 1 };
     this.persist();
     this.emit();
@@ -2687,6 +2763,7 @@ class Store {
     this.epoch++;
     this.deps.source.cancel();
     this.gesture.reset();
+    this.clearHistory();
     this.main = null;
     this.dailyGame = null;
     this.active = "main";
@@ -2708,6 +2785,7 @@ class Store {
       const stats = this.data.stats[game.puzzle.difficulty];
       stats.completed += 1;
       if (noHints) stats.noHints += 1;
+      if (stats.bestMs === null || game.elapsedMs < stats.bestMs) stats.bestMs = game.elapsedMs;
     } else if (game.mode === "daily" && game.date) {
       const record = this.data.dailies[dailyKey(game.date, game.puzzle.difficulty)];
       if (record) {
@@ -2960,6 +3038,13 @@ function kingVariables(theme) {
   return vars;
 }
 registerThemeExtension(kingVariables);
+const birdUrl = "" + new URL("bird-3NDHkxNW.png", import.meta.url).href;
+const bunnyUrl = "" + new URL("bunny-ZskhE3aN.png", import.meta.url).href;
+const catUrl = "" + new URL("cat-DKhBns9p.png", import.meta.url).href;
+const danceCatUrl = "" + new URL("dance-cat-CirNJIGp.gif", import.meta.url).href;
+const dogUrl = "" + new URL("dog-CKxxyvaT.png", import.meta.url).href;
+const foxUrl = "" + new URL("fox-DVOSBya6.png", import.meta.url).href;
+const frogUrl = "" + new URL("frog-DzfufNFC.png", import.meta.url).href;
 const piece = (body) => `<svg class="king" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g class="king-shape">${body}</g></svg>`;
 const KING_SVG = piece(
   '<path d="M4.4 18.2 3 8.2l5.3 4.2L12 5.6l3.7 6.8L21 8.2l-1.4 10z"/><rect x="4.2" y="18.9" width="15.6" height="2.7" rx="1.1"/><circle cx="3" cy="7.3" r="1.35"/><circle cx="12" cy="4.5" r="1.55"/><circle cx="21" cy="7.3" r="1.35"/>'
@@ -2971,8 +3056,19 @@ const HEART_SVG = piece(
   '<path d="M12 20.2S3.8 14.6 3.8 9.4A4.4 4.4 0 0 1 12 7.1a4.4 4.4 0 0 1 8.2 2.3c0 5.2-8.2 10.8-8.2 10.8z"/>'
 );
 const CIRCLE_SVG = piece('<circle cx="12" cy="12" r="7.4"/>');
+const GLYPH_URLS = {
+  cat: catUrl,
+  dog: dogUrl,
+  bunny: bunnyUrl,
+  bird: birdUrl,
+  fox: foxUrl,
+  frog: frogUrl
+};
 function glyphImageUrl(glyph) {
-  return `${"./"}glyphs/${glyph}.png`;
+  return GLYPH_URLS[glyph];
+}
+function dancingCatUrl() {
+  return danceCatUrl;
 }
 const pieceImg = (glyph) => `<img class="king king-img" src="${glyphImageUrl(glyph)}" alt="" draggable="false" aria-hidden="true"/>`;
 const PIECE_MARKUP = {
@@ -3029,13 +3125,15 @@ function createHomeScreen(context) {
   });
   const completed = createElement("div", { class: "value", "data-stat": "completed" }, "0");
   const noHints = createElement("div", { class: "value", "data-stat": "no-hints" }, "0");
+  const bestTime = createElement("div", { class: "value", "data-stat": "best-time" }, "–");
   const statCard = createElement(
     "button",
     { type: "button", class: "stat-card", "aria-label": "Statistics" },
     createElement("div", null, completed, createElement("div", { class: "label" }, "Completed")),
-    createElement("div", null, noHints, createElement("div", { class: "label" }, "No hints"))
+    createElement("div", null, noHints, createElement("div", { class: "label" }, "No hints")),
+    createElement("div", null, bestTime, createElement("div", { class: "label" }, "Best time"))
   );
-  statCard.style.setProperty("--cols", "2");
+  statCard.style.setProperty("--cols", "3");
   const dailyChip = createElement("span", { class: "chip chip-accent", "data-stat": "daily-done" }, "0/4");
   const streakCount = createElement("span", { "data-stat": "streak" }, "0");
   const streakChip = createElement("span", { class: "chip chip-streak", title: "Daily streak: days in a row with every daily solved" }, createElement("span", { html: ICONS.flame }), streakCount);
@@ -3136,8 +3234,10 @@ function createHomeScreen(context) {
       streakChip.classList.toggle("lit", streak > 0);
       streakChip.setAttribute("aria-label", `${streak}-day daily streak`);
       difficulty.setValue(store.difficulty);
-      completed.textContent = String(store.currentStats.completed);
-      noHints.textContent = String(store.currentStats.noHints);
+      const stats = store.currentStats;
+      completed.textContent = String(stats.completed);
+      noHints.textContent = String(stats.noHints);
+      bestTime.textContent = stats.bestMs === null ? "–" : formatDuration(stats.bestMs);
     }
   };
 }
@@ -3591,6 +3691,8 @@ function createGameScreen(context) {
   const hintCard = createElement("div", { class: "hint-card", role: "status", "aria-live": "polite", hidden: true });
   hintCard.addEventListener("click", () => store.dismissHint());
   const toast = createElement("div", { class: "toast", role: "status", "aria-live": "polite", hidden: true });
+  const undoButton = actionButton("undo", "Undo", ICONS.undo, () => store.undo());
+  const redoButton = actionButton("redo", "Redo", ICONS.redo, () => store.redo());
   const hintButton = actionButton("hint", "Hint", ICONS.hint, () => store.useHint());
   const revealButton = actionButton("reveal", "Reveal", ICONS.reveal, () => store.useReveal());
   const restartButton = actionButton("restart", "Restart", ICONS.restart, async () => {
@@ -3716,7 +3818,7 @@ function createGameScreen(context) {
     "div",
     { class: "play-area" },
     boardArea,
-    createElement("nav", { class: "actions", "aria-label": "Actions" }, hintButton, revealButton, restartButton)
+    createElement("nav", { class: "actions", "aria-label": "Actions" }, undoButton, redoButton, hintButton, revealButton, restartButton)
   );
   const element = createElement(
     "section",
@@ -3847,9 +3949,15 @@ function createGameScreen(context) {
     const title = daily ? "Daily complete" : custom ? "Puzzle complete" : `Level ${done.level} complete`;
     const subText = `${formatDuration(done.elapsedMs)}${done.noHints ? " · no hints used" : " · solved with a little help"}`;
     const streak = store.streak();
+    const dance = store.data.settings.dancingCat ? createElement(
+      "div",
+      { class: "dance-cat-stage", "aria-hidden": "true" },
+      createElement("img", { class: "dance-cat", src: dancingCatUrl(), alt: "" })
+    ) : null;
     completionEl = createElement(
       "div",
       { class: "modal docked", role: "dialog", "aria-modal": "true", "aria-label": title },
+      dance,
       createElement(
         "div",
         { class: "card" },
@@ -3901,12 +4009,16 @@ function createGameScreen(context) {
         levelEl.textContent = game.mode === "custom" ? "Custom" : game.mode === "daily" ? "Daily" : `Level ${game.level}`;
         renderSub();
         board.render(game, store.view, conflictingKings(conflictsOf(game)), store.data.settings.glyph);
+        undoButton.disabled = !store.canUndo;
+        redoButton.disabled = !store.canRedo;
         hintButton.disabled = game.solved;
         revealButton.disabled = game.solved;
         restartButton.disabled = game.solved;
       } else {
         levelEl.textContent = `Level ${store.level}`;
         subEl.textContent = capitalize(store.difficulty);
+        undoButton.disabled = true;
+        redoButton.disabled = true;
       }
       hintButton.hidden = !store.data.settings.hintEnabled;
       revealButton.hidden = !store.data.settings.revealEnabled;
@@ -4008,6 +4120,12 @@ function createSettingsScreen(context) {
             "When you place a king, mark its row, column, coloured region and eight neighbours. Off by default.",
             () => settings().autoMark,
             (on) => store.setAutoMark(on)
+          ),
+          createToggleRow(
+            "Dancing cat on win",
+            "When you finish a puzzle, show a dancing cat on the completion card. Off by default.",
+            () => settings().dancingCat,
+            (on) => store.setDancingCat(on)
           )
         ]
       }
@@ -4028,7 +4146,8 @@ function createStatsScreen(context) {
   const rows = DIFFICULTIES.map((difficulty) => ({
     d: difficulty,
     completed: cell(`${difficulty}-completed`),
-    noHints: cell(`${difficulty}-no-hints`)
+    noHints: cell(`${difficulty}-no-hints`),
+    best: cell(`${difficulty}-best`)
   }));
   const totalCompleted = cell("total-completed");
   const totalNoHints = cell("total-no-hints");
@@ -4047,17 +4166,24 @@ function createStatsScreen(context) {
       createElement("h1", null, "Statistics"),
       createElement(
         "div",
-        { class: "group stat-table", role: "table", "aria-label": "Levels completed per difficulty" },
-        createElement("div", { class: "head", role: "row" }, createElement("span"), createElement("span", { role: "columnheader" }, "Completed"), createElement("span", { role: "columnheader" }, "No hints")),
-        ...rows.map(
-          (row) => createElement("div", { class: "line", role: "row", "data-difficulty": row.d }, createElement("span", { class: "name", role: "rowheader" }, capitalize(row.d)), row.completed, row.noHints)
+        { class: "group stat-table wide", role: "table", "aria-label": "Levels completed per difficulty" },
+        createElement(
+          "div",
+          { class: "head", role: "row" },
+          createElement("span"),
+          createElement("span", { role: "columnheader" }, "Completed"),
+          createElement("span", { role: "columnheader" }, "No hints"),
+          createElement("span", { role: "columnheader" }, "Best")
         ),
-        createElement("div", { class: "line total", role: "row" }, createElement("span", { class: "name", role: "rowheader" }, "Total"), totalCompleted, totalNoHints)
+        ...rows.map(
+          (row) => createElement("div", { class: "line", role: "row", "data-difficulty": row.d }, createElement("span", { class: "name", role: "rowheader" }, capitalize(row.d)), row.completed, row.noHints, row.best)
+        ),
+        createElement("div", { class: "line total", role: "row" }, createElement("span", { class: "name", role: "rowheader" }, "Total"), totalCompleted, totalNoHints, createElement("span"))
       ),
       createElement(
         "p",
         { class: "fine" },
-        "Each difficulty counts its own levels. A level counts as completed without hints only if you used neither the Hint nor Reveal King on it. Restart does not count as a hint. Custom games are not counted."
+        "Each difficulty counts its own levels. Best time is the fastest numbered level finish. A level counts as completed without hints only if you used neither the Hint nor Reveal King on it. Restart does not count as a hint. Custom games are not counted."
       )
     )
   );
@@ -4065,8 +4191,10 @@ function createStatsScreen(context) {
     element,
     update() {
       for (const row of rows) {
-        row.completed.textContent = String(store.data.stats[row.d].completed);
-        row.noHints.textContent = String(store.data.stats[row.d].noHints);
+        const stat = store.data.stats[row.d];
+        row.completed.textContent = String(stat.completed);
+        row.noHints.textContent = String(stat.noHints);
+        row.best.textContent = stat.bestMs === null ? "–" : formatDuration(stat.bestMs);
       }
       const total = totalStats(store.data.stats);
       totalCompleted.textContent = String(total.completed);
@@ -4084,47 +4212,14 @@ function sketch(rows, solution) {
 }
 function kingsTutorial() {
   const puzzle = sketch(["AABBB", "ACCBB", "ACCCB", "DDCEE", "DDEEE"], [0, 2, 4, 1, 3]);
-  const answer = puzzle.solution.map((col, row) => row * puzzle.n + col);
   return [
     {
-      title: "The goal",
-      text: "Place one king in every row, every column and every coloured region. This is a finished board: five rows, five columns, five colours, one king in each.",
-      stage: { puzzle, kings: answer, readOnly: true }
-    },
-    {
-      title: "Placing a king",
-      text: "Tap a cell twice quickly to put a king on it. Tap a king once to take it away.",
-      task: "Put a king on the highlighted cell.",
-      doneText: "That is a king.",
-      stage: { puzzle, highlight: [0], goal: (game) => game.cells[0] === KING }
-    },
-    {
-      title: "Kings never touch",
-      text: "Two kings may never touch, not even at a corner. Kings that break a rule turn red.",
-      task: "These two kings touch at a corner. Take one of them away with a single tap.",
-      doneText: "No more clash.",
+      title: "Kings never touch — even at corners",
       stage: { puzzle, kings: [0, 6], goal: (game) => kingsOf(game).length === 1 }
     },
     {
-      title: "Marking with X",
-      text: "A single tap puts an X on a cell, a note that it cannot hold a king. Tap the X to clear it. Press and drag to mark several cells at once.",
-      task: "The king rules out the rest of its row. Put an X on the other four cells of the top row.",
-      doneText: "Marked. Cells you rule out make the king’s place easier to see.",
-      stage: { puzzle, kings: [0], highlight: [1, 2, 3, 4], goal: (game) => [1, 2, 3, 4].every((cell) => isMarkValue(game.cells[cell])) }
-    },
-    {
-      title: "Auto-X",
-      text: "With Auto-X on (in Settings), a new king marks every cell it rules out: its row, its column, its region and the cells around it.",
-      task: "Put a king on the highlighted cell and watch the Xs appear.",
-      doneText: "Every cell that king rules out is marked.",
-      stage: { puzzle, kings: [0], highlight: [7], autoX: true, goal: (game) => game.cells[7] === KING }
-    },
-    {
-      title: "Your turn",
-      text: "Two kings are placed. Each region, row and column still needs one. Use the Xs to rule cells out.",
-      task: "Finish the board.",
-      doneText: "Solved! Bigger boards work the same way. If you get stuck, Hint explains the next step.",
-      stage: { puzzle, kings: [0, 7] }
+      title: "One king per row, column, and colour",
+      stage: { puzzle, kings: [0, 7], autoX: true }
     }
   ];
 }
